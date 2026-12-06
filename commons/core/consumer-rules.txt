@@ -1,0 +1,5 @@
+# Consumer ArkGuard rules propagated from @rokbot/core
+-keep-global-name
+concurrentTokenizeCode
+concurrentDecodeBase64
+concurrentEncodeBase64

@@ -1,0 +1,33 @@
+# ArkGuard release obfuscation rules for RokBot HarmonyOS NEXT entry HAP
+-enable-filename-obfuscation
+-enable-export-obfuscation
+-keep ./src/main/ets/entryability/**
+-keep ./src/main/ets/extensions/**
+-keep ./src/main/cpp/types/**
+-keep-global-name
+EntryAbility
+RokFormExtensionAbility
+RokShareExtensionAbility
+RokInsightIntentExecutor
+ChatRouteBuilder
+BotProfileRouteBuilder
+AvatarStyleRouteBuilder
+ConnectionSettingsRouteBuilder
+ModelConfigRouteBuilder
+AutomationsRouteBuilder
+GroupCreateRouteBuilder
+SuggestionSettingsRouteBuilder
+BotLibraryRouteBuilder
+ComputersRouteBuilder
+VaultRouteBuilder
+ConnectorsRouteBuilder
+SkillManageRouteBuilder
+UsageDashboardRouteBuilder
+ProfileRouteBuilder
+PushSettingsRouteBuilder
+MigrateWizardRouteBuilder
+UpdateRouteBuilder
+DiagnosticsRouteBuilder
+SearchRouteBuilder
+CanvasStageRouteBuilder
+VoiceCallRouteBuilder

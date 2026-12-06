@@ -1,0 +1,14 @@
+{
+  "name": "entry",
+  "version": "0.1.0",
+  "description": "RokBot HarmonyOS NEXT Pure Native Entry Module",
+  "main": "",
+  "author": "RokBot",
+  "license": "SEE LICENSE IN LICENSE",
+  "dependencies": {
+    "@rokbot/core": "file:../commons/core",
+    "librokbot_native.so": "file:./src/main/cpp/types/librokbot_native",
+    "@cangjie-tpc/prism_hybrid": "1.2.6",
+    "@cangjie-tpc/formula_hybrid": "1.3.0"
+  }
+}

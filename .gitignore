@@ -1,0 +1,48 @@
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.clangd
+.clang-tidy
+local.properties
+
+# HarmonyOS / DevEco Studio / Hvigor / OHPM build & cache outputs
+.hvigor/
+.preview/
+build/
+entry/build/
+commons/*/build/
+oh_modules/
+entry/oh_modules/
+commons/*/oh_modules/
+entry/.cxx/
+commons/*/.cxx/
+dist/
+
+# Optional prebuilt native libraries (built locally or downloaded from Releases)
+entry/libs/
+
+# Signing certificates, profiles, AGC secrets & packaged binaries (never commit)
+.sign/
+*.hap
+*.app
+*.hsp
+*.har
+*.cer
+*.p7b
+*.p12
+*.p8
+*.csr
+*.jks
+*.keystore
+*.pem
+*.key
+agconnect-services.json
+*private.json
+
+# Local environment files
+.env
+.env.*
+!.env.example
+!.env.*.example

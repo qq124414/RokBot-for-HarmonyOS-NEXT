@@ -1,0 +1,136 @@
+{
+  "routerMap": [
+    {
+      "name": "chat",
+      "pageSourceFile": "src/main/ets/features/chat/ChatRoutePage.ets",
+      "buildFunction": "ChatRouteBuilder",
+      "data": { "description": "Active Bot conversation stage with adaptive secondary split pane" }
+    },
+    {
+      "name": "botProfile",
+      "pageSourceFile": "src/main/ets/features/chat/BotProfilePage.ets",
+      "buildFunction": "BotProfileRouteBuilder",
+      "data": { "description": "Bot profile, model status, usage, and routines hub" }
+    },
+    {
+      "name": "avatarStyle",
+      "pageSourceFile": "src/main/ets/features/profile/AvatarStylePage.ets",
+      "buildFunction": "AvatarStyleRouteBuilder",
+      "data": { "description": "Procedural Bot avatar style selector" }
+    },
+    {
+      "name": "connection",
+      "pageSourceFile": "src/main/ets/features/pairing/ConnectionSettingsSheet.ets",
+      "buildFunction": "ConnectionSettingsRouteBuilder",
+      "data": { "description": "Host connection, appearance, and workspace settings" }
+    },
+    {
+      "name": "models",
+      "pageSourceFile": "src/main/ets/features/models/ModelConfigSheet.ets",
+      "buildFunction": "ModelConfigRouteBuilder",
+      "data": { "description": "Provider catalog, scenario routing, and per-Bot model chains" }
+    },
+    {
+      "name": "automations",
+      "pageSourceFile": "src/main/ets/features/automations/AutomationsSheet.ets",
+      "buildFunction": "AutomationsRouteBuilder",
+      "data": { "description": "Per-Bot cron and webhook routines manager" }
+    },
+    {
+      "name": "groupCreate",
+      "pageSourceFile": "src/main/ets/features/group/GroupCreateSheet.ets",
+      "buildFunction": "GroupCreateRouteBuilder",
+      "data": { "description": "Multi-Bot group conversation creator" }
+    },
+    {
+      "name": "suggestions",
+      "pageSourceFile": "src/main/ets/features/suggestions/SuggestionSettingsSheet.ets",
+      "buildFunction": "SuggestionSettingsRouteBuilder",
+      "data": { "description": "Suggestions v2 habits, completions, and custom phrases" }
+    },
+    {
+      "name": "library",
+      "pageSourceFile": "src/main/ets/features/library/BotLibrarySheet.ets",
+      "buildFunction": "BotLibraryRouteBuilder",
+      "data": { "description": "Per-Bot reference files and interactive canvases" }
+    },
+    {
+      "name": "computers",
+      "pageSourceFile": "src/main/ets/features/computers/ComputersSheet.ets",
+      "buildFunction": "ComputersRouteBuilder",
+      "data": { "description": "Connected computers and sandboxed noVNC desktop viewer" }
+    },
+    {
+      "name": "vault",
+      "pageSourceFile": "src/main/ets/features/vault/VaultSheet.ets",
+      "buildFunction": "VaultRouteBuilder",
+      "data": { "description": "Password vault secrets and auto-approve security rules" }
+    },
+    {
+      "name": "connectors",
+      "pageSourceFile": "src/main/ets/features/connectors/ConnectorsSheet.ets",
+      "buildFunction": "ConnectorsRouteBuilder",
+      "data": { "description": "MCP connector plugins and tool permissions" }
+    },
+    {
+      "name": "skills",
+      "pageSourceFile": "src/main/ets/features/connectors/SkillManageSheet.ets",
+      "buildFunction": "SkillManageRouteBuilder",
+      "data": { "description": "Per-Bot workflow skills publishing and sync" }
+    },
+    {
+      "name": "usage",
+      "pageSourceFile": "src/main/ets/features/usage/UsageDashboardSheet.ets",
+      "buildFunction": "UsageDashboardRouteBuilder",
+      "data": { "description": "Token and cost telemetry dashboard" }
+    },
+    {
+      "name": "profile",
+      "pageSourceFile": "src/main/ets/features/profile/ProfileSheet.ets",
+      "buildFunction": "ProfileRouteBuilder",
+      "data": { "description": "User profile and self-service account password management" }
+    },
+    {
+      "name": "push",
+      "pageSourceFile": "src/main/ets/features/push/PushSettingsSheet.ets",
+      "buildFunction": "PushSettingsRouteBuilder",
+      "data": { "description": "Huawei Push Kit, Bark, ntfy, and per-Bot notification rules" }
+    },
+    {
+      "name": "migrate",
+      "pageSourceFile": "src/main/ets/features/migrate/MigrateWizardSheet.ets",
+      "buildFunction": "MigrateWizardRouteBuilder",
+      "data": { "description": "Host archive backup and migration wizard" }
+    },
+    {
+      "name": "updater",
+      "pageSourceFile": "src/main/ets/features/updater/UpdateSheet.ets",
+      "buildFunction": "UpdateRouteBuilder",
+      "data": { "description": "Signed HarmonyOS HAP OTA updater" }
+    },
+    {
+      "name": "diagnostics",
+      "pageSourceFile": "src/main/ets/features/diagnostics/DiagnosticsSheet.ets",
+      "buildFunction": "DiagnosticsRouteBuilder",
+      "data": { "description": "Transport and storage diagnostic log viewer" }
+    },
+    {
+      "name": "search",
+      "pageSourceFile": "src/main/ets/features/chat/SearchSheet.ets",
+      "buildFunction": "SearchRouteBuilder",
+      "data": { "description": "Global FTS5 and Host conversation search" }
+    },
+    {
+      "name": "canvas",
+      "pageSourceFile": "src/main/ets/features/canvas/CanvasStagePage.ets",
+      "buildFunction": "CanvasStageRouteBuilder",
+      "data": { "description": "Offline sandboxed HTML canvas stage" }
+    },
+    {
+      "name": "voiceCall",
+      "pageSourceFile": "src/main/ets/features/voice/VoiceCallOverlay.ets",
+      "buildFunction": "VoiceCallRouteBuilder",
+      "data": { "description": "Full-duplex hardware AEC live voice call stage" }
+    }
+  ]
+}

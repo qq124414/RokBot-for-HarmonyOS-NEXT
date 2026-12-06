@@ -1,0 +1,53 @@
+name: Bug Report / 问题反馈
+description: Report a bug in RokBot HarmonyOS NEXT client / 反馈鸿蒙 NEXT 原生客户端问题
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请勿在公开 Issue 中粘贴管理员密码、API Key、配对凭证或签名私钥。安全漏洞请通过仓库的 **Security → Report a vulnerability** 私密提交。
+        Do not include admin passwords, API keys, pairing tokens, or signing keys in public issues.
+
+  - type: input
+    id: device
+    attributes:
+      label: 设备型号与形态 / Device Model & Form Factor
+      description: 例如 Mate 70 Pro（直板）、Pura X / Mate X6（双折叠）、Mate XT（三折叠）、MatePad Pro、鸿蒙 2in1 电脑
+      placeholder: "HUAWEI Mate 70 Pro"
+    validations:
+      required: true
+
+  - type: input
+    id: os_version
+    attributes:
+      label: HarmonyOS NEXT 系统版本 / OS Version
+      placeholder: "HarmonyOS 6.0.0 / API 26"
+    validations:
+      required: true
+
+  - type: input
+    id: deveco_version
+    attributes:
+      label: 客户端版本与构建环境 / App & DevEco Studio Version
+      placeholder: "v1.4.0 (DevEco Studio 6.x)"
+    validations:
+      required: false
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤 / Steps to Reproduce
+      placeholder: |
+        1. 打开应用并连接至 Host...
+        2. 点击...
+        3. 出现...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期表现与实际表现 / Expected vs Actual Behavior
+    validations:
+      required: true

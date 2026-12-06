@@ -1,0 +1,30 @@
+{
+  "insightIntents": [
+    {
+      "intentName": "SendBotMessage",
+      "domain": "CommunicationDomain",
+      "intentVersion": "1.0.1",
+      "srcEntry": "./ets/extensions/intents/RokInsightIntentExecutor.ets",
+      "displayName": "向 RokBot 发送消息",
+      "displayDescription": "向指定的自托管 RokBot 智能体发送文本指令或消息",
+      "keywords": ["RokBot", "发消息", "智能体", "Bot"],
+      "uiAbility": {
+        "ability": "EntryAbility",
+        "executeMode": ["foreground", "background"]
+      }
+    },
+    {
+      "intentName": "OpenBotConversation",
+      "domain": "CommunicationDomain",
+      "intentVersion": "1.0.1",
+      "srcEntry": "./ets/extensions/intents/RokInsightIntentExecutor.ets",
+      "displayName": "打开 RokBot 会话",
+      "displayDescription": "打开指定 RokBot 智能体的对话界面",
+      "keywords": ["RokBot", "打开会话", "对话"],
+      "uiAbility": {
+        "ability": "EntryAbility",
+        "executeMode": ["foreground"]
+      }
+    }
+  ]
+}

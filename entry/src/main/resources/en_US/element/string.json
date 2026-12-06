@@ -1,0 +1,3168 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "RokBot Pure Native Client for HarmonyOS NEXT"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "RokBot self-hosted AI assistant for HarmonyOS"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "RokBot"
+    },
+    {
+      "name": "Form_label",
+      "value": "RokBot Board"
+    },
+    {
+      "name": "Form_desc",
+      "value": "Check active Bot status and jump into chats"
+    },
+    {
+      "name": "Share_label",
+      "value": "Send to RokBot"
+    },
+    {
+      "name": "Share_desc",
+      "value": "Share text, links, images, or files directly to a Bot"
+    },
+    {
+      "name": "microphone_reason",
+      "value": "Used for live voice dictation and full-duplex voice calls"
+    },
+    {
+      "name": "widget_connect_host",
+      "value": "Tap to connect your RokBot Host"
+    },
+    {
+      "name": "widget_new_chat",
+      "value": "Start a new chat or voice command"
+    },
+    {
+      "name": "widget_tap_chat",
+      "value": "Tap to open chat"
+    },
+    {
+      "name": "complete_action_on_desktop_then_hand_back",
+      "value": "Complete action on desktop, then hand back"
+    },
+    {
+      "name": "loading",
+      "value": "Loading…"
+    },
+    {
+      "name": "could_not_load_pull_to_retry",
+      "value": "Could not load. Pull to retry."
+    },
+    {
+      "name": "no_connected_computers",
+      "value": "No connected computers"
+    },
+    {
+      "name": "starting_linux_desktop",
+      "value": "Starting Linux desktop…"
+    },
+    {
+      "name": "remote_desktop_is_not_ready_on_host_yet",
+      "value": "Remote desktop is not ready on Host yet"
+    },
+    {
+      "name": "could_not_reach_remote_desktop",
+      "value": "Could not reach remote desktop"
+    },
+    {
+      "name": "opening_linux_desktop",
+      "value": "Opening Linux desktop…"
+    },
+    {
+      "name": "failed_to_load_desktop_status",
+      "value": "Failed to load desktop status"
+    },
+    {
+      "name": "linux_desktop",
+      "value": "Linux desktop"
+    },
+    {
+      "name": "live",
+      "value": "Live"
+    },
+    {
+      "name": "complete_sign_in_on_screen_then_tap_hand_bac",
+      "value": "Complete sign-in on screen, then tap Hand Back"
+    },
+    {
+      "name": "desktop_stream_interrupted_tap_refresh",
+      "value": "Desktop stream interrupted — tap refresh"
+    },
+    {
+      "name": "bot_computer",
+      "value": "Bot Computer"
+    },
+    {
+      "name": "bot_needs_screen_assistance",
+      "value": "Bot Needs Screen Assistance"
+    },
+    {
+      "name": "open_screen",
+      "value": "Open Screen"
+    },
+    {
+      "name": "hand_back",
+      "value": "Hand Back"
+    },
+    {
+      "name": "your_computers",
+      "value": "Your computers"
+    },
+    {
+      "name": "computer",
+      "value": "Computer"
+    },
+    {
+      "name": "connected",
+      "value": "Connected"
+    },
+    {
+      "name": "disconnected",
+      "value": "Disconnected"
+    },
+    {
+      "name": "commands_and_files",
+      "value": "Commands and files"
+    },
+    {
+      "name": "remote_computer",
+      "value": "Remote computer"
+    },
+    {
+      "name": "managed_by_host",
+      "value": "Managed by Host"
+    },
+    {
+      "name": "starting",
+      "value": "Starting…"
+    },
+    {
+      "name": "running",
+      "value": "Running"
+    },
+    {
+      "name": "open",
+      "value": "Open"
+    },
+    {
+      "name": "installed",
+      "value": "Installed"
+    },
+    {
+      "name": "directory",
+      "value": "Directory"
+    },
+    {
+      "name": "always_allow",
+      "value": "Always Allow"
+    },
+    {
+      "name": "run_without_approval_prompts",
+      "value": "Run without approval prompts"
+    },
+    {
+      "name": "needs_approval",
+      "value": "Needs Approval"
+    },
+    {
+      "name": "ask_before_running",
+      "value": "Ask before running"
+    },
+    {
+      "name": "blocked",
+      "value": "Blocked"
+    },
+    {
+      "name": "disallow_this_tool",
+      "value": "Disallow this tool"
+    },
+    {
+      "name": "failed_to_configure_connector",
+      "value": "Failed to configure connector"
+    },
+    {
+      "name": "mcp_tool_execution_policy",
+      "value": "MCP Tool Execution Policy"
+    },
+    {
+      "name": "remove_connector",
+      "value": "Remove Connector"
+    },
+    {
+      "name": "disable_and_remove_x",
+      "value": "Disable and remove \"%s\"?"
+    },
+    {
+      "name": "cancel",
+      "value": "Cancel"
+    },
+    {
+      "name": "remove",
+      "value": "Remove"
+    },
+    {
+      "name": "connected_apps",
+      "value": "Connected Apps"
+    },
+    {
+      "name": "no_connectors_configured_on_host_yet",
+      "value": "No connectors configured on Host yet"
+    },
+    {
+      "name": "install",
+      "value": "Install"
+    },
+    {
+      "name": "configured",
+      "value": " (Configured)"
+    },
+    {
+      "name": "saving",
+      "value": "Saving…"
+    },
+    {
+      "name": "save_enable",
+      "value": "Save & Enable"
+    },
+    {
+      "name": "tool_permissions",
+      "value": "Tool Permissions"
+    },
+    {
+      "name": "tool_permission",
+      "value": "Tool Permission"
+    },
+    {
+      "name": "bot_skills_sharing",
+      "value": "Bot Skills & Sharing"
+    },
+    {
+      "name": "no_skills_saved_by_this_bot_yet",
+      "value": "No skills saved by this Bot yet"
+    },
+    {
+      "name": "resync",
+      "value": "Resync"
+    },
+    {
+      "name": "unpublish",
+      "value": "Unpublish"
+    },
+    {
+      "name": "publish_to_host",
+      "value": "Publish to Host"
+    },
+    {
+      "name": "model_settings",
+      "value": "Model Settings"
+    },
+    {
+      "name": "usage_tokens",
+      "value": "Usage & Tokens"
+    },
+    {
+      "name": "input_suggestions",
+      "value": "Input Suggestions"
+    },
+    {
+      "name": "push_notifications",
+      "value": "Push & Notifications"
+    },
+    {
+      "name": "password_vault_rules",
+      "value": "Password Vault & Rules"
+    },
+    {
+      "name": "computers",
+      "value": "Computers"
+    },
+    {
+      "name": "data_migration",
+      "value": "Data Migration"
+    },
+    {
+      "name": "app_updates",
+      "value": "App Updates"
+    },
+    {
+      "name": "connection_diagnostics",
+      "value": "Connection & Diagnostics"
+    },
+    {
+      "name": "system",
+      "value": "System"
+    },
+    {
+      "name": "light",
+      "value": "Light"
+    },
+    {
+      "name": "dark",
+      "value": "Dark"
+    },
+    {
+      "name": "auto",
+      "value": "Auto"
+    },
+    {
+      "name": "disconnect_revoke",
+      "value": "Disconnect & Revoke"
+    },
+    {
+      "name": "disconnect_from_this_host_and_revoke_this_de",
+      "value": "Disconnect from this Host and revoke this device token? You will need to pair again."
+    },
+    {
+      "name": "disconnect",
+      "value": "Disconnect"
+    },
+    {
+      "name": "settings",
+      "value": "Settings"
+    },
+    {
+      "name": "general_appearance",
+      "value": "General & Appearance"
+    },
+    {
+      "name": "appearance",
+      "value": "Appearance"
+    },
+    {
+      "name": "language",
+      "value": "Language"
+    },
+    {
+      "name": "bot_icon_style",
+      "value": "Bot Icon Style"
+    },
+    {
+      "name": "live_view_capsule",
+      "value": "Live View Capsule"
+    },
+    {
+      "name": "live_progress_voice_status_on_capsule",
+      "value": "Live progress & voice status on capsule"
+    },
+    {
+      "name": "biometric_app_lock",
+      "value": "Biometric App Lock"
+    },
+    {
+      "name": "require_face_or_fingerprint_on_launch",
+      "value": "Require Face or Fingerprint on launch"
+    },
+    {
+      "name": "models_usage",
+      "value": "Models & Usage"
+    },
+    {
+      "name": "computers_notifications",
+      "value": "Computers & Notifications"
+    },
+    {
+      "name": "data_about",
+      "value": "Data & About"
+    },
+    {
+      "name": "disconnecting",
+      "value": "Disconnecting…"
+    },
+    {
+      "name": "disconnect_revoke_device",
+      "value": "Disconnect & Revoke Device"
+    },
+    {
+      "name": "n_6_digit_code",
+      "value": "6-Digit Code"
+    },
+    {
+      "name": "admin_password",
+      "value": "Admin Password"
+    },
+    {
+      "name": "enter_your_host_address_http_https_or_tailca",
+      "value": "Enter your Host address (http://, https:// or tailcat://connect/...)"
+    },
+    {
+      "name": "enter_the_administrator_password",
+      "value": "Enter the administrator password"
+    },
+    {
+      "name": "enter_the_6_digit_pairing_code",
+      "value": "Enter the 6-digit pairing code"
+    },
+    {
+      "name": "could_not_pair_with_host",
+      "value": "Could not pair with Host"
+    },
+    {
+      "name": "paired_but_failed_to_open_workspace_stream",
+      "value": "Paired, but failed to open workspace stream"
+    },
+    {
+      "name": "connect_your_rokbot",
+      "value": "Connect your RokBot"
+    },
+    {
+      "name": "pair_with_your_self_hosted_host_via_lan_http",
+      "value": "Pair with your self-hosted Host via LAN, HTTPS or built-in Tailcat tunnel"
+    },
+    {
+      "name": "scan_qr",
+      "value": "Scan QR"
+    },
+    {
+      "name": "discovered_on_local_network",
+      "value": "Discovered on Local Network"
+    },
+    {
+      "name": "host_address",
+      "value": "Host Address"
+    },
+    {
+      "name": "administrator_password",
+      "value": "Administrator Password"
+    },
+    {
+      "name": "one_time_pairing_code",
+      "value": "One-Time Pairing Code"
+    },
+    {
+      "name": "enter_host_admin_password",
+      "value": "Enter Host admin password"
+    },
+    {
+      "name": "n_6_digit_code_from_host_admin_devices",
+      "value": "6-digit code from Host Admin -> Devices"
+    },
+    {
+      "name": "allow_self_signed_tls_certificate",
+      "value": "Allow Self-Signed TLS Certificate"
+    },
+    {
+      "name": "enable_only_for_trusted_lan_self_signed_cert",
+      "value": "Enable only for trusted LAN self-signed certs"
+    },
+    {
+      "name": "connecting",
+      "value": "Connecting…"
+    },
+    {
+      "name": "connect_to_host",
+      "value": "Connect to Host"
+    },
+    {
+      "name": "verify_identity_to_unlock_rokbot",
+      "value": "Verify identity to unlock RokBot"
+    },
+    {
+      "name": "verification_canceled_or_failed_tap_to_retry",
+      "value": "Verification canceled or failed — tap to retry"
+    },
+    {
+      "name": "authentication_unavailable_tap_to_retry",
+      "value": "Authentication unavailable — tap to retry"
+    },
+    {
+      "name": "rokbot_locked",
+      "value": "RokBot Locked"
+    },
+    {
+      "name": "unlock_with_biometrics_pin",
+      "value": "Unlock with Biometrics / PIN"
+    },
+    {
+      "name": "screen",
+      "value": "Screen"
+    },
+    {
+      "name": "approval",
+      "value": "Approval"
+    },
+    {
+      "name": "reply",
+      "value": "Reply"
+    },
+    {
+      "name": "tap_to_start_chatting",
+      "value": "Tap to start chatting"
+    },
+    {
+      "name": "untitled_bot",
+      "value": "Untitled Bot"
+    },
+    {
+      "name": "chats_needs_attention_in_progress_unread_rea",
+      "value": "Chats: needs attention → in progress → unread → read, by last message"
+    },
+    {
+      "name": "chats_default_order",
+      "value": "Chats: default order"
+    },
+    {
+      "name": "delete_group_chat",
+      "value": "Delete Group Chat"
+    },
+    {
+      "name": "delete_bot",
+      "value": "Delete Bot"
+    },
+    {
+      "name": "delete_x_and_its_conversation_this_cannot_be",
+      "value": "Delete \"%s\" and its conversation? This cannot be undone."
+    },
+    {
+      "name": "delete",
+      "value": "Delete"
+    },
+    {
+      "name": "device_authorization_expired_pair_again",
+      "value": "Device authorization expired — pair again"
+    },
+    {
+      "name": "reconnecting_to_host",
+      "value": "Reconnecting to Host…"
+    },
+    {
+      "name": "disconnected_from_host",
+      "value": "Disconnected from Host"
+    },
+    {
+      "name": "retry",
+      "value": "Retry"
+    },
+    {
+      "name": "model_not_configured",
+      "value": "Model Not Configured"
+    },
+    {
+      "name": "tap_to_configure_a_model_provider",
+      "value": "Tap to configure a model provider"
+    },
+    {
+      "name": "no_conversations_yet",
+      "value": "No Conversations Yet"
+    },
+    {
+      "name": "tap_above_to_create_a_bot_or_group",
+      "value": "Tap \"+\" above to create a Bot or Group"
+    },
+    {
+      "name": "new_chat",
+      "value": "New Chat"
+    },
+    {
+      "name": "search",
+      "value": "Search"
+    },
+    {
+      "name": "follows_default_x",
+      "value": "Follows default (%s)"
+    },
+    {
+      "name": "follows_default_model",
+      "value": "Follows default model"
+    },
+    {
+      "name": "connecting_2",
+      "value": "Connecting"
+    },
+    {
+      "name": "disconnected_2",
+      "value": "Disconnected"
+    },
+    {
+      "name": "paired",
+      "value": "Paired"
+    },
+    {
+      "name": "not_paired",
+      "value": "Not paired"
+    },
+    {
+      "name": "direct",
+      "value": "Direct"
+    },
+    {
+      "name": "loading_2",
+      "value": "Loading…"
+    },
+    {
+      "name": "no_usage_recorded_yet",
+      "value": "No usage recorded yet"
+    },
+    {
+      "name": "today",
+      "value": "Today "
+    },
+    {
+      "name": "x_requests",
+      "value": "%s requests"
+    },
+    {
+      "name": "n_7_days",
+      "value": "7 days "
+    },
+    {
+      "name": "active",
+      "value": " active"
+    },
+    {
+      "name": "handoff",
+      "value": "Handoff"
+    },
+    {
+      "name": "idle",
+      "value": "Idle"
+    },
+    {
+      "name": "describe_the_avatar_first",
+      "value": "Describe the avatar first."
+    },
+    {
+      "name": "avatar_generation_failed",
+      "value": "Avatar generation failed"
+    },
+    {
+      "name": "could_not_save_bot_profile",
+      "value": "Could not save Bot profile"
+    },
+    {
+      "name": "group_details",
+      "value": "Group details"
+    },
+    {
+      "name": "bot_details",
+      "value": "Bot details"
+    },
+    {
+      "name": "cancel_2",
+      "value": "Cancel"
+    },
+    {
+      "name": "edit",
+      "value": "Edit"
+    },
+    {
+      "name": "icon_style",
+      "value": "Icon Style"
+    },
+    {
+      "name": "bot_display_name",
+      "value": "Bot Display Name"
+    },
+    {
+      "name": "description_optional",
+      "value": "Description (optional)"
+    },
+    {
+      "name": "bot_shape",
+      "value": "Bot Shape"
+    },
+    {
+      "name": "bot_color",
+      "value": "Bot Color"
+    },
+    {
+      "name": "ai_avatar_custom_photo",
+      "value": "AI Avatar / Custom Photo"
+    },
+    {
+      "name": "describe_avatar_to_generate_with_ai",
+      "value": "Describe avatar to generate with AI…"
+    },
+    {
+      "name": "wait",
+      "value": "Wait…"
+    },
+    {
+      "name": "generate",
+      "value": "Generate"
+    },
+    {
+      "name": "pick_photo",
+      "value": "Pick Photo"
+    },
+    {
+      "name": "use_dynamic_bot_shape",
+      "value": "Use Dynamic Bot Shape"
+    },
+    {
+      "name": "bot_model_route",
+      "value": "Bot Model Route"
+    },
+    {
+      "name": "save",
+      "value": "Save"
+    },
+    {
+      "name": "about",
+      "value": "About"
+    },
+    {
+      "name": "no_description_yet_use_edit_to_describe_what",
+      "value": "No description yet. Use Edit to describe what this Bot is for."
+    },
+    {
+      "name": "model_status",
+      "value": "Model & status"
+    },
+    {
+      "name": "model",
+      "value": "Model"
+    },
+    {
+      "name": "connection_pairing",
+      "value": "Connection & pairing"
+    },
+    {
+      "name": "usage",
+      "value": "Usage"
+    },
+    {
+      "name": "quick_actions",
+      "value": "Quick actions"
+    },
+    {
+      "name": "routines",
+      "value": "Routines"
+    },
+    {
+      "name": "library",
+      "value": "Library"
+    },
+    {
+      "name": "notifications",
+      "value": "Notifications"
+    },
+    {
+      "name": "notify_when_this_bot_finishes_a_task_or_need",
+      "value": "Notify when this Bot finishes a task or needs your input"
+    },
+    {
+      "name": "skills_workflows",
+      "value": "Skills & Workflows"
+    },
+    {
+      "name": "search_in_conversation",
+      "value": "Search in Conversation"
+    },
+    {
+      "name": "failed_to_upload_attachment",
+      "value": "Failed to upload attachment"
+    },
+    {
+      "name": "photos_video",
+      "value": "Photos & Video"
+    },
+    {
+      "name": "files",
+      "value": "Files"
+    },
+    {
+      "name": "uploading",
+      "value": "Uploading…"
+    },
+    {
+      "name": "listening_tap_mic_to_finish",
+      "value": "Listening… tap mic to finish"
+    },
+    {
+      "name": "message",
+      "value": "Message…"
+    },
+    {
+      "name": "saved_to_files",
+      "value": "Saved to Files"
+    },
+    {
+      "name": "saved_to_gallery",
+      "value": "Saved to Gallery"
+    },
+    {
+      "name": "attachment_unavailable_check_host_or_save",
+      "value": "Attachment unavailable — check Host or Save"
+    },
+    {
+      "name": "html_page",
+      "value": "HTML Page"
+    },
+    {
+      "name": "pdf_document",
+      "value": "PDF Document"
+    },
+    {
+      "name": "word_document",
+      "value": "Word Document"
+    },
+    {
+      "name": "spreadsheet",
+      "value": "Spreadsheet"
+    },
+    {
+      "name": "presentation",
+      "value": "Presentation"
+    },
+    {
+      "name": "json_data",
+      "value": "JSON Data"
+    },
+    {
+      "name": "csv_table",
+      "value": "CSV Table"
+    },
+    {
+      "name": "video",
+      "value": "Video"
+    },
+    {
+      "name": "audio",
+      "value": "Audio"
+    },
+    {
+      "name": "archive",
+      "value": "Archive"
+    },
+    {
+      "name": "code",
+      "value": "Code"
+    },
+    {
+      "name": "text_code",
+      "value": "Text / Code"
+    },
+    {
+      "name": "attachment",
+      "value": "Attachment"
+    },
+    {
+      "name": "document_preview",
+      "value": "Document Preview"
+    },
+    {
+      "name": "failed_to_read_document",
+      "value": "Failed to read document"
+    },
+    {
+      "name": "could_not_stage_pdf_file",
+      "value": "Could not stage PDF file"
+    },
+    {
+      "name": "failed_to_load_pdf_document",
+      "value": "Failed to load PDF document"
+    },
+    {
+      "name": "could_not_download_attachment_from_host",
+      "value": "Could not download attachment from Host"
+    },
+    {
+      "name": "thinking",
+      "value": "Thinking…"
+    },
+    {
+      "name": "reasoning_complete",
+      "value": "Reasoning complete"
+    },
+    {
+      "name": "running_2",
+      "value": "Running: "
+    },
+    {
+      "name": "ran_x_steps",
+      "value": "Ran %s steps · "
+    },
+    {
+      "name": "this_can_t_be_undone",
+      "value": "This can't be undone"
+    },
+    {
+      "name": "this_changes_sign_in_or_security_settings",
+      "value": "This changes sign-in or security settings"
+    },
+    {
+      "name": "this_shares_your_data_outside_this_chat",
+      "value": "This shares your data outside this chat"
+    },
+    {
+      "name": "this_sends_messages_or_spends_money_on_your",
+      "value": "This sends messages or spends money on your behalf"
+    },
+    {
+      "name": "terminal",
+      "value": "Terminal"
+    },
+    {
+      "name": "computer_2",
+      "value": "Computer"
+    },
+    {
+      "name": "connector",
+      "value": "Connector"
+    },
+    {
+      "name": "routine",
+      "value": "Routine"
+    },
+    {
+      "name": "auto_review",
+      "value": "Auto-review"
+    },
+    {
+      "name": "running_3",
+      "value": "Running"
+    },
+    {
+      "name": "desktop_auth",
+      "value": "Desktop Auth"
+    },
+    {
+      "name": "approval_2",
+      "value": "Approval"
+    },
+    {
+      "name": "allowed_once",
+      "value": "Allowed Once"
+    },
+    {
+      "name": "always_allowed",
+      "value": "Always Allowed"
+    },
+    {
+      "name": "denied",
+      "value": "Denied"
+    },
+    {
+      "name": "expired",
+      "value": "Expired"
+    },
+    {
+      "name": "failed",
+      "value": "Failed"
+    },
+    {
+      "name": "done",
+      "value": "Done"
+    },
+    {
+      "name": "added_to_your_allow_rules",
+      "value": "Added to your allow rules: "
+    },
+    {
+      "name": "added_to_your_allow_rules_2",
+      "value": "Added to your allow rules"
+    },
+    {
+      "name": "action_declined_bot_did_not_run_it",
+      "value": "Action declined — Bot did not run it"
+    },
+    {
+      "name": "approval_expired_before_a_response_was_recei",
+      "value": "Approval expired before a response was received"
+    },
+    {
+      "name": "copied_to_clipboard",
+      "value": "Copied to clipboard"
+    },
+    {
+      "name": "already_decided_elsewhere_or_expired_card_up",
+      "value": "Already decided elsewhere or expired — card updated"
+    },
+    {
+      "name": "could_not_submit_decision_please_try_again",
+      "value": "Could not submit decision — please try again"
+    },
+    {
+      "name": "failed_to_send_approval_check_connection",
+      "value": "Failed to send approval — check connection"
+    },
+    {
+      "name": "the_host_did_not_accept_this_try_again",
+      "value": "The Host did not accept this. Try again."
+    },
+    {
+      "name": "email_draft",
+      "value": "Email Draft"
+    },
+    {
+      "name": "message_draft",
+      "value": "Message Draft"
+    },
+    {
+      "name": "question",
+      "value": "Question"
+    },
+    {
+      "name": "cloud_agent",
+      "value": "Cloud Agent"
+    },
+    {
+      "name": "form_request",
+      "value": "Form Request"
+    },
+    {
+      "name": "vault_credential",
+      "value": "Vault Credential"
+    },
+    {
+      "name": "screen_handoff",
+      "value": "Screen Handoff"
+    },
+    {
+      "name": "connector_2",
+      "value": "Connector"
+    },
+    {
+      "name": "reply_2",
+      "value": "Reply"
+    },
+    {
+      "name": "copy_text",
+      "value": "Copy Text"
+    },
+    {
+      "name": "read_aloud",
+      "value": "Read Aloud"
+    },
+    {
+      "name": "created_routine",
+      "value": "Created routine"
+    },
+    {
+      "name": "updated_routine",
+      "value": "Updated routine"
+    },
+    {
+      "name": "enabled_routine",
+      "value": "Enabled routine"
+    },
+    {
+      "name": "disabled_routine",
+      "value": "Disabled routine"
+    },
+    {
+      "name": "deleted_routine",
+      "value": "Deleted routine"
+    },
+    {
+      "name": "ran_routine",
+      "value": "Ran routine"
+    },
+    {
+      "name": "routine_updated",
+      "value": "Routine updated"
+    },
+    {
+      "name": "reasoning",
+      "value": "Reasoning"
+    },
+    {
+      "name": "loading_image",
+      "value": "Loading image…"
+    },
+    {
+      "name": "attachment_2",
+      "value": "Attachment"
+    },
+    {
+      "name": "opening",
+      "value": "Opening…"
+    },
+    {
+      "name": "tap_to_preview",
+      "value": "Tap to preview"
+    },
+    {
+      "name": "responding",
+      "value": "Responding…"
+    },
+    {
+      "name": "streaming",
+      "value": "Streaming…"
+    },
+    {
+      "name": "selected",
+      "value": "Selected: "
+    },
+    {
+      "name": "credential_requested",
+      "value": "Credential Requested"
+    },
+    {
+      "name": "vault",
+      "value": "Vault"
+    },
+    {
+      "name": "encrypted_in_vault_and_provided_to_bot",
+      "value": "Encrypted in Vault and provided to Bot"
+    },
+    {
+      "name": "enter_password_token_or_secret",
+      "value": "Enter password, token, or secret"
+    },
+    {
+      "name": "deny",
+      "value": "Deny"
+    },
+    {
+      "name": "saving_2",
+      "value": "Saving…"
+    },
+    {
+      "name": "save_to_vault",
+      "value": "Save to Vault"
+    },
+    {
+      "name": "form_submitted",
+      "value": "Form submitted"
+    },
+    {
+      "name": "form_submitted_verifying",
+      "value": "Form submitted — Bot is verifying on page"
+    },
+    {
+      "name": "form_escalated_to_desktop",
+      "value": "Switched to remote desktop"
+    },
+    {
+      "name": "form_handled",
+      "value": "Form handled"
+    },
+    {
+      "name": "form_filling_remote",
+      "value": "Filling remote page securely…"
+    },
+    {
+      "name": "form_resuming_bot",
+      "value": "Form submitted, Bot is continuing…"
+    },
+    {
+      "name": "form_required_field_hint",
+      "value": "Please fill in \"%s\" first"
+    },
+    {
+      "name": "form_dismissed",
+      "value": "Form dismissed"
+    },
+    {
+      "name": "skip",
+      "value": "Skip"
+    },
+    {
+      "name": "submitting",
+      "value": "Submitting…"
+    },
+    {
+      "name": "submit",
+      "value": "Submit"
+    },
+    {
+      "name": "remote_desktop_handoff",
+      "value": "Remote Desktop Handoff"
+    },
+    {
+      "name": "screen_handed_back",
+      "value": "Screen Handed Back"
+    },
+    {
+      "name": "open_remote_screen",
+      "value": "Open Remote Screen"
+    },
+    {
+      "name": "hide_details",
+      "value": "Hide details"
+    },
+    {
+      "name": "view_details",
+      "value": "View details"
+    },
+    {
+      "name": "copy",
+      "value": "Copy"
+    },
+    {
+      "name": "allow_once",
+      "value": "Allow Once"
+    },
+    {
+      "name": "always",
+      "value": "Always"
+    },
+    {
+      "name": "automation",
+      "value": "Automation"
+    },
+    {
+      "name": "run_now",
+      "value": "Run Now"
+    },
+    {
+      "name": "all_chats",
+      "value": "All Chats"
+    },
+    {
+      "name": "media",
+      "value": "Media"
+    },
+    {
+      "name": "current_chat",
+      "value": "Current Chat"
+    },
+    {
+      "name": "search_chats_bots_or_files",
+      "value": "Search chats, Bots or files…"
+    },
+    {
+      "name": "no_matching_results",
+      "value": "No matching results"
+    },
+    {
+      "name": "type_a_keyword_and_press_enter_to_search",
+      "value": "Type a keyword and press Enter to search"
+    },
+    {
+      "name": "complete",
+      "value": "Complete"
+    },
+    {
+      "name": "image_preview",
+      "value": "Image Preview"
+    },
+    {
+      "name": "system_view",
+      "value": "System View"
+    },
+    {
+      "name": "bot_needs_your_help_on_the_remote_screen",
+      "value": "Bot needs your help on the remote screen"
+    },
+    {
+      "name": "thinking_2",
+      "value": "Thinking…"
+    },
+    {
+      "name": "waiting_for_confirmation",
+      "value": "Waiting for confirmation…"
+    },
+    {
+      "name": "searching",
+      "value": "Searching…"
+    },
+    {
+      "name": "running_tools",
+      "value": "Running tools…"
+    },
+    {
+      "name": "typing",
+      "value": "Typing…"
+    },
+    {
+      "name": "send_failed_reconnecting_to_host",
+      "value": "Send failed — reconnecting to Host"
+    },
+    {
+      "name": "select_a_conversation_to_start",
+      "value": "Select a conversation to start"
+    },
+    {
+      "name": "load_earlier_messages",
+      "value": "Load earlier messages"
+    },
+    {
+      "name": "tap_avatar_to_interact_or_send_a_message_bel",
+      "value": "Tap avatar to interact, or send a message below"
+    },
+    {
+      "name": "routine_triggered",
+      "value": "Routine triggered"
+    },
+    {
+      "name": "routine_is_no_longer_available",
+      "value": "Routine is no longer available"
+    },
+    {
+      "name": "failed_to_run_routine",
+      "value": "Failed to run routine"
+    },
+    {
+      "name": "new",
+      "value": "New "
+    },
+    {
+      "name": "authorization_expired",
+      "value": "Authorization expired"
+    },
+    {
+      "name": "disconnected_reconnecting",
+      "value": "Disconnected — reconnecting…"
+    },
+    {
+      "name": "open_2",
+      "value": "Open"
+    },
+    {
+      "name": "create_a_bot_or_a_group_chat_up_to_6_bots",
+      "value": "Create a Bot or a group chat up to 6 Bots"
+    },
+    {
+      "name": "group_creation_failed_temporary_bots_rolled",
+      "value": "Group creation failed — temporary Bots rolled back"
+    },
+    {
+      "name": "new_group_chat",
+      "value": "New Group Chat"
+    },
+    {
+      "name": "to",
+      "value": "To:"
+    },
+    {
+      "name": "search_bots_or_type_a_name_to_create_new",
+      "value": "Search Bots or type a name to create new…"
+    },
+    {
+      "name": "group_name",
+      "value": "Group Name: "
+    },
+    {
+      "name": "add_x_as_new_bot",
+      "value": "Add \"%s\" as new Bot"
+    },
+    {
+      "name": "back_to_chats",
+      "value": "Back to chats"
+    },
+    {
+      "name": "retry_group_creation",
+      "value": "Retry group creation"
+    },
+    {
+      "name": "optional_first_message_to_kick_off_the_group",
+      "value": "Optional first message to kick off the group…"
+    },
+    {
+      "name": "creating_group",
+      "value": "Creating Group…"
+    },
+    {
+      "name": "create_group_chat",
+      "value": "Create Group Chat"
+    },
+    {
+      "name": "silhouette",
+      "value": "Silhouette"
+    },
+    {
+      "name": "ai_generate",
+      "value": "AI Generate"
+    },
+    {
+      "name": "describe_the_avatar_first_2",
+      "value": "Describe the avatar first"
+    },
+    {
+      "name": "avatar_generation_failed_2",
+      "value": "Avatar generation failed"
+    },
+    {
+      "name": "failed_to_create_bot",
+      "value": "Failed to create Bot"
+    },
+    {
+      "name": "back",
+      "value": "Back"
+    },
+    {
+      "name": "new_bot",
+      "value": "New Bot"
+    },
+    {
+      "name": "dedicated_assistant_with_own_workspace_skill",
+      "value": "Dedicated assistant with own workspace & skills"
+    },
+    {
+      "name": "new_group_chat_2",
+      "value": "New Group Chat"
+    },
+    {
+      "name": "collaborate_with_up_to_6_bots_in_one_thread",
+      "value": "Collaborate with up to 6 Bots in one thread"
+    },
+    {
+      "name": "bot_name",
+      "value": "Bot Name"
+    },
+    {
+      "name": "role_or_description_optional",
+      "value": "Role or description (optional)"
+    },
+    {
+      "name": "shape",
+      "value": "Shape"
+    },
+    {
+      "name": "color",
+      "value": "Color"
+    },
+    {
+      "name": "describe_avatar_e_g_silver_robot_cat_with_he",
+      "value": "Describe avatar, e.g. silver robot cat with headphones"
+    },
+    {
+      "name": "generating",
+      "value": "Generating…"
+    },
+    {
+      "name": "generate_with_ai",
+      "value": "Generate with AI"
+    },
+    {
+      "name": "creating",
+      "value": "Creating…"
+    },
+    {
+      "name": "create",
+      "value": "Create"
+    },
+    {
+      "name": "could_not_load_library",
+      "value": "Could not load library"
+    },
+    {
+      "name": "file_upload_failed",
+      "value": "File upload failed"
+    },
+    {
+      "name": "preview_unavailable_use_save_to_export",
+      "value": "Preview unavailable — use Save to export"
+    },
+    {
+      "name": "could_not_load_pdf",
+      "value": "Could not load PDF"
+    },
+    {
+      "name": "could_not_read_file",
+      "value": "Could not read file"
+    },
+    {
+      "name": "delete_reference_file",
+      "value": "Delete Reference File"
+    },
+    {
+      "name": "delete_x_from_this_bot_library_this_cannot_b",
+      "value": "Delete \"%s\" from this Bot library? This cannot be undone."
+    },
+    {
+      "name": "upload",
+      "value": "Upload"
+    },
+    {
+      "name": "pages_canvases",
+      "value": "Pages & Canvases"
+    },
+    {
+      "name": "canvases_this_bot_makes_show_up_here",
+      "value": "Canvases this Bot makes show up here."
+    },
+    {
+      "name": "untitled_canvas",
+      "value": "Untitled Canvas"
+    },
+    {
+      "name": "public",
+      "value": "Public · "
+    },
+    {
+      "name": "private",
+      "value": "Private · "
+    },
+    {
+      "name": "reference_files_drop_supported",
+      "value": "Reference Files (Drop Supported)"
+    },
+    {
+      "name": "no_reference_files_yet",
+      "value": "No reference files yet."
+    },
+    {
+      "name": "n_7_days_2",
+      "value": "7 Days"
+    },
+    {
+      "name": "n_30_days",
+      "value": "30 Days"
+    },
+    {
+      "name": "all_time",
+      "value": "All Time"
+    },
+    {
+      "name": "could_not_load_usage_statistics",
+      "value": "Could not load usage statistics"
+    },
+    {
+      "name": "reqs",
+      "value": " reqs"
+    },
+    {
+      "name": "usage_dashboard",
+      "value": "Usage Dashboard"
+    },
+    {
+      "name": "requests",
+      "value": "Requests"
+    },
+    {
+      "name": "in_out_tokens",
+      "value": "In / Out Tokens"
+    },
+    {
+      "name": "daily_token_trend",
+      "value": "Daily Token Trend"
+    },
+    {
+      "name": "tap_bar_for_details",
+      "value": "Tap bar for details"
+    },
+    {
+      "name": "retry_2",
+      "value": "Retry"
+    },
+    {
+      "name": "no_usage_activity_in_this_range",
+      "value": "No usage activity in this range"
+    },
+    {
+      "name": "by_model",
+      "value": "By Model"
+    },
+    {
+      "name": "req",
+      "value": " req"
+    },
+    {
+      "name": "by_bot",
+      "value": "By Bot"
+    },
+    {
+      "name": "failed_to_check_host_for_updates",
+      "value": "Failed to check Host for updates"
+    },
+    {
+      "name": "sha_256_verified_opening_installer_share",
+      "value": "SHA-256 verified — opening installer share"
+    },
+    {
+      "name": "software_update",
+      "value": "Software Update"
+    },
+    {
+      "name": "checking_local_updates_harmony_json",
+      "value": "Checking /local/updates/harmony.json…"
+    },
+    {
+      "name": "update_check_failed",
+      "value": "Update Check Failed"
+    },
+    {
+      "name": "rokbot_1_3_0_is_up_to_date",
+      "value": "RokBot 0.1.0-beta.1 is up to date"
+    },
+    {
+      "name": "check_again",
+      "value": "Check Again"
+    },
+    {
+      "name": "open_in_appgallery",
+      "value": "Open in AppGallery"
+    },
+    {
+      "name": "enterprise_distribution_install",
+      "value": "Enterprise Distribution Install"
+    },
+    {
+      "name": "verifying",
+      "value": "Verifying "
+    },
+    {
+      "name": "download_verify_hap",
+      "value": "Download & Verify .hap"
+    },
+    {
+      "name": "routes",
+      "value": "Routes"
+    },
+    {
+      "name": "profiles",
+      "value": "Profiles"
+    },
+    {
+      "name": "providers",
+      "value": "Providers"
+    },
+    {
+      "name": "prompt_suggestions",
+      "value": "Prompt suggestions"
+    },
+    {
+      "name": "context_compaction",
+      "value": "Context Compaction"
+    },
+    {
+      "name": "conversation_summarization",
+      "value": "Conversation summarization"
+    },
+    {
+      "name": "memory_extraction",
+      "value": "Memory Extraction"
+    },
+    {
+      "name": "long_term_memory",
+      "value": "Long-term memory"
+    },
+    {
+      "name": "auto_review_2",
+      "value": "Auto Review"
+    },
+    {
+      "name": "risk_classification",
+      "value": "Risk classification"
+    },
+    {
+      "name": "subagent",
+      "value": "Subagent"
+    },
+    {
+      "name": "delegated_subagents",
+      "value": "Delegated subagents"
+    },
+    {
+      "name": "automations",
+      "value": "Automations"
+    },
+    {
+      "name": "scheduled_automations",
+      "value": "Scheduled automations"
+    },
+    {
+      "name": "failed_to_load_model_settings",
+      "value": "Failed to load model settings"
+    },
+    {
+      "name": "follow_default_route",
+      "value": "Follow Default Route"
+    },
+    {
+      "name": "select_provider",
+      "value": "Select Provider"
+    },
+    {
+      "name": "use_the_global_primary_fallback_route",
+      "value": "Use the global primary & fallback route"
+    },
+    {
+      "name": "enter_provider_name_and_base_url",
+      "value": "Enter provider name and base URL"
+    },
+    {
+      "name": "complete_profile_name_provider_and_model_id",
+      "value": "Complete profile name, provider and model ID"
+    },
+    {
+      "name": "catalog_unavailable_enter_model_id_manually",
+      "value": "Catalog unavailable — enter model ID manually"
+    },
+    {
+      "name": "select_remote_model",
+      "value": "Select Remote Model"
+    },
+    {
+      "name": "running_live_model_test_up_to_125s",
+      "value": "Running live model test (up to 125s)…"
+    },
+    {
+      "name": "test_passed_x_ms",
+      "value": "Test passed (%s ms): "
+    },
+    {
+      "name": "model_test_failed",
+      "value": "Model test failed"
+    },
+    {
+      "name": "failed_to_save_model_configuration",
+      "value": "Failed to save model configuration"
+    },
+    {
+      "name": "models_and_scenario_routes_saved",
+      "value": "Models and scenario routes saved"
+    },
+    {
+      "name": "model_configuration",
+      "value": "Model Configuration"
+    },
+    {
+      "name": "save_2",
+      "value": "Save"
+    },
+    {
+      "name": "admin_password_required_memory_only",
+      "value": "Admin Password Required (Memory Only)"
+    },
+    {
+      "name": "confirm",
+      "value": "Confirm"
+    },
+    {
+      "name": "default_global_route",
+      "value": "Default Global Route"
+    },
+    {
+      "name": "primary_profile",
+      "value": "Primary Profile"
+    },
+    {
+      "name": "select_primary_profile",
+      "value": "Select Primary Profile"
+    },
+    {
+      "name": "fallback_chain_max_8",
+      "value": "Fallback Chain (Max 8)"
+    },
+    {
+      "name": "selected_2",
+      "value": " selected"
+    },
+    {
+      "name": "select_fallback_profiles",
+      "value": "Select Fallback Profiles"
+    },
+    {
+      "name": "scenario_models",
+      "value": "Scenario Models"
+    },
+    {
+      "name": "per_bot_routes",
+      "value": "Per-Bot Routes"
+    },
+    {
+      "name": "new_model_profile",
+      "value": "+ New Model Profile"
+    },
+    {
+      "name": "profile_name",
+      "value": "Profile Name"
+    },
+    {
+      "name": "provider",
+      "value": "Provider"
+    },
+    {
+      "name": "select_provider_2",
+      "value": "Select Provider"
+    },
+    {
+      "name": "model_id",
+      "value": "Model ID"
+    },
+    {
+      "name": "catalog",
+      "value": "Catalog"
+    },
+    {
+      "name": "reasoning_effort",
+      "value": "Reasoning Effort"
+    },
+    {
+      "name": "reasoning_effort_2",
+      "value": "Reasoning Effort"
+    },
+    {
+      "name": "apply",
+      "value": "Apply"
+    },
+    {
+      "name": "testing",
+      "value": "Testing…"
+    },
+    {
+      "name": "test",
+      "value": "Test"
+    },
+    {
+      "name": "new_model_provider",
+      "value": "+ New Model Provider"
+    },
+    {
+      "name": "provider_name",
+      "value": "Provider Name"
+    },
+    {
+      "name": "api_format",
+      "value": "API Format"
+    },
+    {
+      "name": "chat_completions",
+      "value": "Chat Completions"
+    },
+    {
+      "name": "responses_api",
+      "value": "Responses API"
+    },
+    {
+      "name": "claude_messages_api",
+      "value": "Claude Messages API"
+    },
+    {
+      "name": "select_api_format",
+      "value": "Select API Format"
+    },
+    {
+      "name": "api_key_leave_blank_to_keep_existing",
+      "value": "API Key (leave blank to keep existing)"
+    },
+    {
+      "name": "key_set",
+      "value": "Key Set"
+    },
+    {
+      "name": "no_key",
+      "value": "No Key"
+    },
+    {
+      "name": "could_not_update_sharing",
+      "value": "Could not update sharing"
+    },
+    {
+      "name": "canvas_sharing",
+      "value": "Canvas Sharing"
+    },
+    {
+      "name": "public_access",
+      "value": "Public Access"
+    },
+    {
+      "name": "anyone_with_the_link_can_view_this_canvas",
+      "value": "Anyone with the link can view this canvas"
+    },
+    {
+      "name": "copied",
+      "value": "Copied"
+    },
+    {
+      "name": "copy_link",
+      "value": "Copy Link"
+    },
+    {
+      "name": "open_in_browser",
+      "value": "Open in Browser"
+    },
+    {
+      "name": "regenerate_link_revokes_old_link",
+      "value": "Regenerate Link (Revokes Old Link)"
+    },
+    {
+      "name": "back_2",
+      "value": "Back"
+    },
+    {
+      "name": "canvas_stage",
+      "value": "Canvas Stage"
+    },
+    {
+      "name": "public_2",
+      "value": "Public"
+    },
+    {
+      "name": "private_2",
+      "value": "Private"
+    },
+    {
+      "name": "system_level_harmonyos_push_kit",
+      "value": "System-level HarmonyOS Push Kit"
+    },
+    {
+      "name": "custom_bark_push_url",
+      "value": "Custom Bark push URL"
+    },
+    {
+      "name": "ntfy_topic_endpoint",
+      "value": "ntfy topic endpoint"
+    },
+    {
+      "name": "custom_http_post_webhook",
+      "value": "Custom HTTP POST webhook"
+    },
+    {
+      "name": "foreground_only",
+      "value": "Foreground Only"
+    },
+    {
+      "name": "disable_background_push",
+      "value": "Disable background push"
+    },
+    {
+      "name": "could_not_load_push_settings",
+      "value": "Could not load push settings"
+    },
+    {
+      "name": "push_settings_synced_to_host",
+      "value": "Push settings synced to Host"
+    },
+    {
+      "name": "test_push_dispatched",
+      "value": "Test push dispatched"
+    },
+    {
+      "name": "test_push_failed",
+      "value": "Test push failed"
+    },
+    {
+      "name": "push_notifications_2",
+      "value": "Push & Notifications"
+    },
+    {
+      "name": "live_capsule_local_sync_active",
+      "value": "Live Capsule & Local Sync Active"
+    },
+    {
+      "name": "n_1_live_capsule_works_without_huawei_push_swi",
+      "value": "1. Live Capsule: Works without Huawei Push — swipe to Home while a Bot is working to view the status-bar Live Capsule (hidden by HarmonyOS while in-app).\n2. Background Alerts: Stays connected throughout active Bot turns + ~3 min idle background grace.\n3. Deep Standby Wakeup: Use ntfy / Bark below before AGC Push Kit credentials are configured."
+    },
+    {
+      "name": "push_provider",
+      "value": "Push Provider"
+    },
+    {
+      "name": "push_token_ready",
+      "value": "Push Token Ready: "
+    },
+    {
+      "name": "requires_signed_hap_with_agc_push_kit_enable",
+      "value": "Requires signed HAP with AGC Push Kit enabled"
+    },
+    {
+      "name": "sending",
+      "value": "Sending…"
+    },
+    {
+      "name": "send_test_notification",
+      "value": "Send Test Notification"
+    },
+    {
+      "name": "per_bot_notification_rules",
+      "value": "Per-Bot Notification Rules"
+    },
+    {
+      "name": "mute",
+      "value": "Mute"
+    },
+    {
+      "name": "select_push_transport",
+      "value": "Select Push Transport"
+    },
+    {
+      "name": "migration_archive_exported",
+      "value": "Migration archive exported"
+    },
+    {
+      "name": "failed_to_export_migration_archive",
+      "value": "Failed to export migration archive"
+    },
+    {
+      "name": "migration_archive_imported",
+      "value": "Migration archive imported"
+    },
+    {
+      "name": "failed_to_import_migration_archive",
+      "value": "Failed to import migration archive"
+    },
+    {
+      "name": "import_bots_skills_and_user_memories_from_a",
+      "value": "Import Bots, skills and user memories from a migration ZIP, or export from your current Host."
+    },
+    {
+      "name": "working",
+      "value": "Working…"
+    },
+    {
+      "name": "import_zip",
+      "value": "Import ZIP"
+    },
+    {
+      "name": "export_zip",
+      "value": "Export ZIP"
+    },
+    {
+      "name": "migration_completed",
+      "value": "Migration Completed"
+    },
+    {
+      "name": "migration_failed",
+      "value": "Migration Failed"
+    },
+    {
+      "name": "archive_size",
+      "value": "Archive Size: "
+    },
+    {
+      "name": "style",
+      "value": "Style"
+    },
+    {
+      "name": "default",
+      "value": " · Default"
+    },
+    {
+      "name": "applies_to_every_bot_icon_in_the_app_the_bot",
+      "value": "Applies to every Bot icon in the app: the Bot list, chats, Bot details and editing, Create New Bot, search, and the share sheet. Choose Official for the original silhouette."
+    },
+    {
+      "name": "could_not_save_profile",
+      "value": "Could not save profile"
+    },
+    {
+      "name": "profile",
+      "value": "Profile"
+    },
+    {
+      "name": "tap_avatar_to_change",
+      "value": "Tap avatar to change"
+    },
+    {
+      "name": "display_name",
+      "value": "Display Name"
+    },
+    {
+      "name": "host_title",
+      "value": "Host Title"
+    },
+    {
+      "name": "saving_3",
+      "value": "Saving…"
+    },
+    {
+      "name": "save_profile",
+      "value": "Save Profile"
+    },
+    {
+      "name": "remove_photo",
+      "value": "Remove Photo"
+    },
+    {
+      "name": "your_profile_is_stored_on_the_paired_host_an",
+      "value": "Your profile is stored on the paired Host and synced across devices."
+    },
+    {
+      "name": "microphone_muted_tap_mute_to_resume",
+      "value": "Microphone muted — tap Mute to resume"
+    },
+    {
+      "name": "connecting_live_voice",
+      "value": "Connecting live voice…"
+    },
+    {
+      "name": "speaking_speak_anytime_to_interrupt",
+      "value": "Speaking (speak anytime to interrupt)"
+    },
+    {
+      "name": "listening",
+      "value": "Listening…"
+    },
+    {
+      "name": "you",
+      "value": "You"
+    },
+    {
+      "name": "muted",
+      "value": "Muted"
+    },
+    {
+      "name": "mute_2",
+      "value": "Mute"
+    },
+    {
+      "name": "end_call",
+      "value": "End Call"
+    },
+    {
+      "name": "speaker_on",
+      "value": "Speaker On"
+    },
+    {
+      "name": "speaker",
+      "value": "Speaker"
+    },
+    {
+      "name": "could_not_load_diagnostics",
+      "value": "Could not load diagnostics"
+    },
+    {
+      "name": "failed_to_copy_diagnostics_json",
+      "value": "Failed to copy diagnostics JSON"
+    },
+    {
+      "name": "diagnostics",
+      "value": "Diagnostics"
+    },
+    {
+      "name": "copy_json",
+      "value": "Copy JSON"
+    },
+    {
+      "name": "transport",
+      "value": "Transport: "
+    },
+    {
+      "name": "daily",
+      "value": "Daily"
+    },
+    {
+      "name": "weekly",
+      "value": "Weekly"
+    },
+    {
+      "name": "interval",
+      "value": "Interval"
+    },
+    {
+      "name": "failed_to_load_routines",
+      "value": "Failed to load routines"
+    },
+    {
+      "name": "failed_to_toggle_routine",
+      "value": "Failed to toggle routine"
+    },
+    {
+      "name": "started_x",
+      "value": "Started \"%s\""
+    },
+    {
+      "name": "routine_could_not_be_started_right_now",
+      "value": "Routine could not be started right now"
+    },
+    {
+      "name": "failed_to_run_routine_2",
+      "value": "Failed to run routine"
+    },
+    {
+      "name": "delete_routine",
+      "value": "Delete Routine"
+    },
+    {
+      "name": "delete_x_it_will_no_longer_run_automatically",
+      "value": "Delete \"%s\"? It will no longer run automatically."
+    },
+    {
+      "name": "routine_deleted",
+      "value": "Routine deleted"
+    },
+    {
+      "name": "failed_to_delete_routine",
+      "value": "Failed to delete routine"
+    },
+    {
+      "name": "could_not_load_webhook_credential",
+      "value": "Could not load webhook credential"
+    },
+    {
+      "name": "enter_a_routine_name",
+      "value": "Enter a routine name"
+    },
+    {
+      "name": "enter_the_task_prompt",
+      "value": "Enter the task prompt"
+    },
+    {
+      "name": "invalid_5_field_cron_expression_min_hour_day",
+      "value": "Invalid 5-field cron expression (min hour day month weekday)"
+    },
+    {
+      "name": "routine_updated_2",
+      "value": "Routine updated"
+    },
+    {
+      "name": "routine_created",
+      "value": "Routine created"
+    },
+    {
+      "name": "could_not_save_routine",
+      "value": "Could not save routine"
+    },
+    {
+      "name": "paused",
+      "value": "Paused"
+    },
+    {
+      "name": "awaiting_webhook_post",
+      "value": "Awaiting webhook POST"
+    },
+    {
+      "name": "next",
+      "value": "Next "
+    },
+    {
+      "name": "succeeded",
+      "value": "Succeeded"
+    },
+    {
+      "name": "failed_2",
+      "value": "Failed"
+    },
+    {
+      "name": "interrupted",
+      "value": "Interrupted"
+    },
+    {
+      "name": "untitled_routine",
+      "value": "Untitled Routine"
+    },
+    {
+      "name": "runs",
+      "value": " runs"
+    },
+    {
+      "name": "loading_webhook_url_and_token",
+      "value": "Loading webhook URL and token…"
+    },
+    {
+      "name": "copy_url",
+      "value": "Copy URL"
+    },
+    {
+      "name": "webhook_url_copied",
+      "value": "Webhook URL copied"
+    },
+    {
+      "name": "hide",
+      "value": "Hide"
+    },
+    {
+      "name": "show",
+      "value": "Show"
+    },
+    {
+      "name": "copy_key",
+      "value": "Copy Key"
+    },
+    {
+      "name": "bearer_token_copied",
+      "value": "Bearer token copied"
+    },
+    {
+      "name": "copy_curl_example",
+      "value": "Copy cURL Example"
+    },
+    {
+      "name": "curl_command_copied",
+      "value": "cURL command copied"
+    },
+    {
+      "name": "starting_2",
+      "value": "Starting…"
+    },
+    {
+      "name": "hide_url",
+      "value": "Hide URL"
+    },
+    {
+      "name": "webhook_url",
+      "value": "Webhook URL"
+    },
+    {
+      "name": "edit_routine",
+      "value": "Edit Routine"
+    },
+    {
+      "name": "new_routine",
+      "value": "New Routine"
+    },
+    {
+      "name": "routine_name",
+      "value": "Routine Name"
+    },
+    {
+      "name": "e_g_morning_briefing_daily_check_in",
+      "value": "e.g. Morning Briefing / Daily Check-in"
+    },
+    {
+      "name": "trigger_schedule",
+      "value": "Trigger Schedule"
+    },
+    {
+      "name": "execution_time_24h",
+      "value": "Execution Time (24h)"
+    },
+    {
+      "name": "repeat_days",
+      "value": "Repeat Days"
+    },
+    {
+      "name": "weekdays",
+      "value": "Weekdays"
+    },
+    {
+      "name": "weekends",
+      "value": "Weekends"
+    },
+    {
+      "name": "choose_interval",
+      "value": "Choose Interval"
+    },
+    {
+      "name": "n_5_field_cron_min_hour_day_month_weekday",
+      "value": "5-Field Cron (min hour day month weekday)"
+    },
+    {
+      "name": "preview",
+      "value": "Preview: "
+    },
+    {
+      "name": "enter_a_valid_5_field_cron_e_g_30_8_1_5",
+      "value": "Enter a valid 5-field cron, e.g. 30 8 * * 1-5"
+    },
+    {
+      "name": "http_webhook_trigger",
+      "value": "HTTP Webhook Trigger"
+    },
+    {
+      "name": "after_saving_copy_the_dedicated_post_url_and",
+      "value": "After saving, copy the dedicated POST URL and Bearer token from the routine card to trigger this Bot from external webhooks."
+    },
+    {
+      "name": "task_prompt",
+      "value": "Task Prompt"
+    },
+    {
+      "name": "describe_what_this_bot_should_do_each_time_t",
+      "value": "Describe what this Bot should do each time the routine fires…"
+    },
+    {
+      "name": "enable_schedule_immediately",
+      "value": "Enable schedule immediately"
+    },
+    {
+      "name": "save_changes",
+      "value": "Save Changes"
+    },
+    {
+      "name": "create_routine",
+      "value": "Create Routine"
+    },
+    {
+      "name": "active_2",
+      "value": " active / "
+    },
+    {
+      "name": "scheduled_tasks_webhooks",
+      "value": "Scheduled tasks & webhooks"
+    },
+    {
+      "name": "new_2",
+      "value": "New"
+    },
+    {
+      "name": "loading_routines",
+      "value": "Loading routines…"
+    },
+    {
+      "name": "no_routines_yet",
+      "value": "No routines yet"
+    },
+    {
+      "name": "schedule_daily_weekly_interval_or_webhook_tr",
+      "value": "Schedule daily, weekly, interval, or webhook-triggered routines so this Bot works automatically in the background."
+    },
+    {
+      "name": "create_first_routine",
+      "value": "Create First Routine"
+    },
+    {
+      "name": "clear_learned_habits",
+      "value": "Clear Learned Habits"
+    },
+    {
+      "name": "clear_all_learned_input_habits_across_bots_y",
+      "value": "Clear all learned input habits across Bots? Your custom phrases will be kept."
+    },
+    {
+      "name": "clear",
+      "value": "Clear"
+    },
+    {
+      "name": "cleared_learned_habit_history",
+      "value": "Cleared learned habit history"
+    },
+    {
+      "name": "could_not_clear_learned_habits",
+      "value": "Could not clear learned habits"
+    },
+    {
+      "name": "enable_suggestion_bar",
+      "value": "Enable Suggestion Bar"
+    },
+    {
+      "name": "ai_generated_suggestions",
+      "value": "AI-Generated Suggestions"
+    },
+    {
+      "name": "inline_completion",
+      "value": "Inline Completion"
+    },
+    {
+      "name": "personalization",
+      "value": "Personalization"
+    },
+    {
+      "name": "learn_from_my_habits",
+      "value": "Learn From My Habits"
+    },
+    {
+      "name": "surface_frequent_prompts_per_bot",
+      "value": "Surface frequent prompts per Bot"
+    },
+    {
+      "name": "local_completion",
+      "value": "Local Completion"
+    },
+    {
+      "name": "offline_draft_matching_without_network_calls",
+      "value": "Offline draft matching without network calls"
+    },
+    {
+      "name": "custom_phrases_synced_with_host",
+      "value": "Custom Phrases (Synced with Host)"
+    },
+    {
+      "name": "add_a_custom_phrase",
+      "value": "Add a custom phrase…"
+    },
+    {
+      "name": "update",
+      "value": "Update"
+    },
+    {
+      "name": "add",
+      "value": "Add"
+    },
+    {
+      "name": "allow_rule_saved",
+      "value": "Allow rule saved"
+    },
+    {
+      "name": "could_not_save_rule",
+      "value": "Could not save rule"
+    },
+    {
+      "name": "secret_saved_to_host_vault",
+      "value": "Secret saved to Host Vault"
+    },
+    {
+      "name": "invalid_secret_name_or_host_rejected_write",
+      "value": "Invalid secret name or Host rejected write"
+    },
+    {
+      "name": "failed_to_save_secret",
+      "value": "Failed to save secret"
+    },
+    {
+      "name": "remove_secret",
+      "value": "Remove Secret"
+    },
+    {
+      "name": "remove_x_from_the_vault",
+      "value": "Remove \"%s\" from the Vault?"
+    },
+    {
+      "name": "remove_2",
+      "value": "Remove"
+    },
+    {
+      "name": "could_not_remove_the_secret",
+      "value": "Could not remove the secret"
+    },
+    {
+      "name": "revoke_auto_approve_rule",
+      "value": "Revoke Auto-Approve Rule"
+    },
+    {
+      "name": "revoke_always_allow_rule_x",
+      "value": "Revoke always-allow rule \"%s\"?"
+    },
+    {
+      "name": "revoke",
+      "value": "Revoke"
+    },
+    {
+      "name": "allow_rule_revoked",
+      "value": "Allow rule revoked"
+    },
+    {
+      "name": "could_not_revoke_the_rule",
+      "value": "Could not revoke the rule"
+    },
+    {
+      "name": "cancel_3",
+      "value": "Cancel"
+    },
+    {
+      "name": "add_secret",
+      "value": "Add Secret"
+    },
+    {
+      "name": "secrets_are_stored_encrypted_on_your_private",
+      "value": "Secrets are stored encrypted on your private Host and injected into Bot environments without exposing plaintext."
+    },
+    {
+      "name": "add_or_update_vault_secret",
+      "value": "Add or Update Vault Secret"
+    },
+    {
+      "name": "secret_key_e_g_api_token",
+      "value": "Secret Key (e.g. API_TOKEN)"
+    },
+    {
+      "name": "enter_password_or_secret_value",
+      "value": "Enter password or secret value"
+    },
+    {
+      "name": "encrypting",
+      "value": "Encrypting…"
+    },
+    {
+      "name": "save_to_vault_2",
+      "value": "Save to Vault"
+    },
+    {
+      "name": "saved_vault_secrets",
+      "value": "Saved Vault Secrets"
+    },
+    {
+      "name": "loading_vault",
+      "value": "Loading Vault…"
+    },
+    {
+      "name": "no_secrets_stored_in_vault_yet",
+      "value": "No secrets stored in Vault yet"
+    },
+    {
+      "name": "secrets_submitted_via_chat_cards_appear_here",
+      "value": "Secrets submitted via chat cards appear here automatically"
+    },
+    {
+      "name": "always_allow_authorization_rules",
+      "value": "Always-Allow Authorization Rules"
+    },
+    {
+      "name": "add_rule",
+      "value": "+ Add Rule"
+    },
+    {
+      "name": "describe_actions_auto_review_should_always_a",
+      "value": "Describe actions Auto-review should always allow…"
+    },
+    {
+      "name": "save_allow_rule",
+      "value": "Save Allow Rule"
+    },
+    {
+      "name": "no_always_allow_rules_saved_yet",
+      "value": "No always-allow rules saved yet"
+    },
+    {
+      "name": "auto_review_always_allow_rule",
+      "value": "Auto-review always-allow rule"
+    },
+    {
+      "name": "revoke_2",
+      "value": "Revoke"
+    },
+    {
+      "name": "image",
+      "value": "[Image]"
+    },
+    {
+      "name": "attachment_3",
+      "value": "[Attachment]"
+    },
+    {
+      "name": "connect_to_your_host_in_rokbot_first",
+      "value": "Connect to your Host in RokBot first"
+    },
+    {
+      "name": "failed_to_send_shared_item",
+      "value": "Failed to send shared item"
+    },
+    {
+      "name": "could_not_read_shared_item",
+      "value": "Could not read shared item"
+    },
+    {
+      "name": "share_to_rokbot",
+      "value": "Share to RokBot"
+    },
+    {
+      "name": "attached_items",
+      "value": "Attached items: "
+    },
+    {
+      "name": "add_a_prompt_or_note",
+      "value": "Add a prompt or note…"
+    },
+    {
+      "name": "sending_2",
+      "value": "Sending…"
+    },
+    {
+      "name": "send_to_bot",
+      "value": "Send to Bot"
+    },
+    {
+      "name": "preview_2",
+      "value": "Preview"
+    },
+    {
+      "name": "open_in_native_canvas_stage",
+      "value": "Open in Native Canvas Stage"
+    },
+    {
+      "name": "copied_to_clipboard_2",
+      "value": "Copied to clipboard"
+    },
+    {
+      "name": "pdf",
+      "value": "PDF"
+    },
+    {
+      "name": "html",
+      "value": "HTML"
+    },
+    {
+      "name": "markdown",
+      "value": "Markdown"
+    },
+    {
+      "name": "tsv_table",
+      "value": "TSV Table"
+    },
+    {
+      "name": "csv_table_2",
+      "value": "CSV Table"
+    },
+    {
+      "name": "document",
+      "value": "Document"
+    },
+    {
+      "name": "inline_preview_unavailable_open_in_system_pr",
+      "value": "Inline preview unavailable — open in System Preview or Save."
+    },
+    {
+      "name": "this_file_is_inside_the_bot_workspace_and_th",
+      "value": "This file is inside the Bot workspace and this Host does not allow direct workspace reads yet. Update/restart your Host or ask the Bot to send the file as an attachment."
+    },
+    {
+      "name": "showing_partial_preview_for_large_file_tap_s",
+      "value": "Showing partial preview for large file — tap Save for full file."
+    },
+    {
+      "name": "loading_document_from_host",
+      "value": "Loading document from Host…"
+    },
+    {
+      "name": "system_preview",
+      "value": "System Preview"
+    },
+    {
+      "name": "save_to_files",
+      "value": "Save to Files"
+    },
+    {
+      "name": "preview_3",
+      "value": "Preview"
+    },
+    {
+      "name": "source",
+      "value": "Source"
+    },
+    {
+      "name": "rendered",
+      "value": "Rendered"
+    },
+    {
+      "name": "raw",
+      "value": "Raw"
+    },
+    {
+      "name": "table",
+      "value": "Table"
+    },
+    {
+      "name": "filter_options",
+      "value": "Filter options…"
+    },
+    {
+      "name": "lines",
+      "value": "lines"
+    },
+    {
+      "name": "wrap",
+      "value": "Wrap"
+    },
+    {
+      "name": "scroll",
+      "value": "Scroll"
+    },
+    {
+      "name": "could_not_hand_back_the_screen",
+      "value": "Could not hand back the screen"
+    },
+    {
+      "name": "handed_back_bot_resuming",
+      "value": "Handed back — Bot resuming"
+    },
+    {
+      "name": "returning",
+      "value": "Returning…"
+    },
+    {
+      "name": "hand_back_2",
+      "value": "Hand Back"
+    },
+    {
+      "name": "tap_to_open_html_preview",
+      "value": "Tap to open HTML preview"
+    },
+    {
+      "name": "workspace_file_unreadable_on_this_host_tap_f",
+      "value": "Workspace file unreadable on this Host — tap for details"
+    },
+    {
+      "name": "canvas_is_empty",
+      "value": "Canvas is empty"
+    },
+    {
+      "name": "interactive_canvas",
+      "value": "Interactive Canvas"
+    },
+    {
+      "name": "canvas",
+      "value": "Canvas · "
+    },
+    {
+      "name": "public_3",
+      "value": "Public"
+    },
+    {
+      "name": "private_3",
+      "value": "Private"
+    },
+    {
+      "name": "html_preview",
+      "value": "HTML Preview"
+    },
+    {
+      "name": "rendering_preview",
+      "value": "Rendering preview…"
+    },
+    {
+      "name": "tap_to_open_web_view",
+      "value": "Tap to open web view"
+    },
+    {
+      "name": "interact",
+      "value": "Interact"
+    },
+    {
+      "name": "open_3",
+      "value": "Open"
+    },
+    {
+      "name": "starting_rokbot_native_workspace",
+      "value": "Starting RokBot Native Workspace…"
+    },
+    {
+      "name": "avatar_style_chassis",
+      "value": "RokBot Chassis"
+    },
+    {
+      "name": "avatar_style_chassis_desc",
+      "value": "Shape-aware + beacon"
+    },
+    {
+      "name": "avatar_style_antenna",
+      "value": "Twin Antenna"
+    },
+    {
+      "name": "avatar_style_antenna_desc",
+      "value": "Antennas + glass visor"
+    },
+    {
+      "name": "avatar_style_visor",
+      "value": "Cyber Visor"
+    },
+    {
+      "name": "avatar_style_visor_desc",
+      "value": "Cyber visor + scanner"
+    },
+    {
+      "name": "avatar_style_pixel",
+      "value": "Pixel Sprite"
+    },
+    {
+      "name": "avatar_style_pixel_desc",
+      "value": "LED matrix + status bar"
+    },
+    {
+      "name": "avatar_style_orb",
+      "value": "Fluid Orb"
+    },
+    {
+      "name": "avatar_style_orb_desc",
+      "value": "Breathing + satellite"
+    },
+    {
+      "name": "avatar_style_official",
+      "value": "Official"
+    },
+    {
+      "name": "avatar_style_official_desc",
+      "value": "Original fluid orb"
+    },
+    {
+      "name": "list_group_pending",
+      "value": "Needs attention"
+    },
+    {
+      "name": "list_group_running",
+      "value": "In progress"
+    },
+    {
+      "name": "list_group_unread",
+      "value": "Unread"
+    },
+    {
+      "name": "list_group_read",
+      "value": "Read"
+    },
+    {
+      "name": "avatar_mood_idle",
+      "value": "Idle"
+    },
+    {
+      "name": "avatar_mood_thinking",
+      "value": "Think"
+    },
+    {
+      "name": "avatar_mood_working",
+      "value": "Work"
+    },
+    {
+      "name": "avatar_mood_happy",
+      "value": "Happy"
+    },
+    {
+      "name": "screen_2",
+      "value": "Screen"
+    },
+    {
+      "name": "tap_to_open_remote_screen",
+      "value": "Tap to open remote screen"
+    },
+    {
+      "name": "approve_x",
+      "value": "Approve: %s"
+    },
+    {
+      "name": "waiting_for_your_input",
+      "value": "Waiting for your input"
+    },
+    {
+      "name": "awaiting_action_approval",
+      "value": "Awaiting action approval"
+    },
+    {
+      "name": "thinking_3",
+      "value": "Thinking"
+    },
+    {
+      "name": "thinking_and_planning",
+      "value": "Thinking and planning…"
+    },
+    {
+      "name": "searching_2",
+      "value": "Searching"
+    },
+    {
+      "name": "searching_context",
+      "value": "Searching context…"
+    },
+    {
+      "name": "working_2",
+      "value": "Working"
+    },
+    {
+      "name": "running_tools_2",
+      "value": "Running tools…"
+    },
+    {
+      "name": "searching_3",
+      "value": "Searching"
+    },
+    {
+      "name": "search_x",
+      "value": "Search: %s"
+    },
+    {
+      "name": "working_3",
+      "value": "Working"
+    },
+    {
+      "name": "run_x",
+      "value": "Run: %s"
+    },
+    {
+      "name": "replying",
+      "value": "Replying"
+    },
+    {
+      "name": "thinking_4",
+      "value": "Thinking"
+    },
+    {
+      "name": "error",
+      "value": "Error"
+    },
+    {
+      "name": "turn_failed_tap_to_inspect",
+      "value": "Turn failed — tap to inspect"
+    },
+    {
+      "name": "done_2",
+      "value": "Done"
+    },
+    {
+      "name": "yesterday",
+      "value": "Yesterday"
+    },
+    {
+      "name": "background_badge",
+      "value": "Background"
+    },
+    {
+      "name": "running_badge",
+      "value": "Running"
+    },
+    {
+      "name": "background_task_running",
+      "value": "Background task in progress…"
+    },
+    {
+      "name": "background_screen_task_running",
+      "value": "Operating remote screen in background…"
+    },
+    {
+      "name": "background_browser_task_running",
+      "value": "Browsing in background…"
+    },
+    {
+      "name": "background_task_auto_continue_hint",
+      "value": "Still running in background — will reply automatically when done"
+    },
+    {
+      "name": "background_task_running_detail",
+      "value": "Running background subagent — will reply when done…"
+    },
+    {
+      "name": "view_remote_screen_short",
+      "value": "View Screen"
+    },
+    {
+      "name": "account_sign_in_hint",
+      "value": "Sign in with Host address and your account (username optional for admin)"
+    },
+    {
+      "name": "username_label",
+      "value": "Username"
+    },
+    {
+      "name": "username_optional_placeholder",
+      "value": "Member username (optional for admin)"
+    },
+    {
+      "name": "password_label",
+      "value": "Password"
+    },
+    {
+      "name": "enter_account_password",
+      "value": "Enter account or admin password"
+    },
+    {
+      "name": "use_pairing_code_instead",
+      "value": "Use a pairing code instead"
+    },
+    {
+      "name": "use_account_signin_instead",
+      "value": "Use account sign-in instead"
+    },
+    {
+      "name": "invite_link_detected_title",
+      "value": "Single-use invite link detected"
+    },
+    {
+      "name": "invite_link_detected_desc",
+      "value": "Open the invite page in browser to set your username and password, then sign in below"
+    },
+    {
+      "name": "open_invite_page",
+      "value": "Open Invite Page"
+    },
+    {
+      "name": "role_admin",
+      "value": "Admin"
+    },
+    {
+      "name": "role_member",
+      "value": "Member"
+    },
+    {
+      "name": "member_model_readonly_notice",
+      "value": "Signed in as a member — model routing is managed by your Host administrator"
+    },
+    {
+      "name": "change_password_title",
+      "value": "Change Password"
+    },
+    {
+      "name": "current_password_placeholder",
+      "value": "Current password"
+    },
+    {
+      "name": "new_password_placeholder",
+      "value": "New password (at least 8 characters)"
+    },
+    {
+      "name": "update_password_btn",
+      "value": "Update Password"
+    },
+    {
+      "name": "password_updated_toast",
+      "value": "Password updated"
+    },
+    {
+      "name": "password_too_short_error",
+      "value": "Enter your current password and a new password of at least 8 characters"
+    },
+    {
+      "name": "no_box_mode_title",
+      "value": "No-Box Mode (Host Direct)"
+    },
+    {
+      "name": "no_box_mode_desc",
+      "value": "This Bot runs directly on the Host without a container desktop"
+    },
+    {
+      "name": "box_unavailable_503_title",
+      "value": "Bound Box currently unavailable"
+    },
+    {
+      "name": "renewing_desktop_ticket",
+      "value": "Renewing desktop viewer ticket…"
+    },
+    {
+      "name": "async_turn_failed_banner",
+      "value": "Background turn failed to complete"
+    },
+    {
+      "name": "today_period",
+      "value": "Today"
+    },
+    {
+      "name": "hourly_token_trend",
+      "value": "Today Hourly Token Trend"
+    },
+    {
+      "name": "oauth_connected_badge",
+      "value": "Connected"
+    },
+    {
+      "name": "oauth_added_badge",
+      "value": "Added (Needs Auth)"
+    },
+    {
+      "name": "save_all_images_btn",
+      "value": "Save All Images (%s)"
+    },
+    {
+      "name": "saved_n_images_to_gallery",
+      "value": "Saved %s images to Gallery"
+    },
+    {
+      "name": "group_members",
+      "value": "Group Members"
+    },
+    {
+      "name": "manage_members",
+      "value": "Manage"
+    },
+    {
+      "name": "save_members",
+      "value": "Save Members"
+    },
+    {
+      "name": "members_count_fmt",
+      "value": "%s / 6 members"
+    },
+    {
+      "name": "members_saved_notice",
+      "value": "Group members updated"
+    },
+    {
+      "name": "members_save_failed",
+      "value": "Could not update group members"
+    },
+    {
+      "name": "group_min_members_hint",
+      "value": "A group needs at least 1 Bot"
+    },
+    {
+      "name": "no_group_description_yet",
+      "value": "No description yet. Use Edit to describe this group chat."
+    },
+    {
+      "name": "start_fresh_conversation",
+      "value": "Start fresh conversation"
+    },
+    {
+      "name": "start_fresh_conversation_desc",
+      "value": "Clear current conversation context and start fresh while keeping profile and members."
+    },
+    {
+      "name": "fresh_conversation_started",
+      "value": "Started a fresh conversation"
+    },
+    {
+      "name": "camera_reason",
+      "value": "Used to capture photos or scan documents as chat attachments"
+    },
+    {
+      "name": "scan_document",
+      "value": "Scan Document"
+    },
+    {
+      "name": "system_reader_panel",
+      "value": "Reader Player"
+    },
+    {
+      "name": "load_video_preview",
+      "value": "Tap to load inline video"
+    }
+  ]
+}

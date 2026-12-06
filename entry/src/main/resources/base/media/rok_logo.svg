@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tileGrad" x1="287.55" y1="-104.66" x2="736.45" y2="1128.66" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F4FBFE"/>
+      <stop offset="1" stop-color="#C9EEF7"/>
+    </linearGradient>
+    <linearGradient id="headGrad" x1="512" y1="56" x2="512" y2="960" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#242936"/>
+      <stop offset="1" stop-color="#12141B"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="1024" height="1024" rx="308" ry="308" fill="url(#tileGrad)"/>
+  <rect x="12" y="12" width="1000" height="1000" rx="296" ry="296" fill="none" stroke="#FFFFFF" stroke-opacity="0.90" stroke-width="8"/>
+  <rect x="4" y="4" width="1016" height="1016" rx="304" ry="304" fill="none" stroke="#0E4A5C" stroke-opacity="0.16" stroke-width="6"/>
+  <g transform="translate(512 512) scale(0.84) translate(-512 -506)">
+    <path d="M340 148 C408 148 476 144 540 144 C618 144 664 60 756 56 C836 52 892 104 884 176 C878 214 932 272 956 368 C964 464 960 564 948 656 C928 816 820 924 636 944 C532 956 424 960 324 952 C156 938 76 836 68 668 C62 548 64 424 72 336 C84 200 184 148 340 148 Z" fill="url(#headGrad)" stroke="#303747" stroke-width="20" stroke-linejoin="round"/>
+    <g transform="translate(376 564) rotate(-26)">
+      <rect x="-72" y="-168" width="144" height="336" rx="72" ry="72" fill="#F5F5F4"/>
+    </g>
+    <g transform="translate(648 504) rotate(-26)">
+      <rect x="-72" y="-134" width="144" height="268" rx="72" ry="72" fill="#F5F5F4"/>
+    </g>
+    <circle cx="768" cy="144" r="42" fill="#38BDF8"/>
+  </g>
+</svg>

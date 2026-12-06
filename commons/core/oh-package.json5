@@ -1,0 +1,11 @@
+{
+  "name": "@rokbot/core",
+  "version": "0.1.0",
+  "description": "RokBot HarmonyOS NEXT Common Core Infrastructure HAR",
+  "main": "Index.ets",
+  "author": "RokBot",
+  "license": "SEE LICENSE IN LICENSE",
+  "dependencies": {
+    "librokbot_native.so": "file:../../entry/src/main/cpp/types/librokbot_native"
+  }
+}

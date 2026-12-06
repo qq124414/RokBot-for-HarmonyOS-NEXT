@@ -1,0 +1,8 @@
+# ArkGuard rules for @rokbot/core HAR
+-enable-filename-obfuscation
+-keep-dts ./Index.ets
+-keep ./src/main/ets/types/**
+-keep-global-name
+concurrentTokenizeCode
+concurrentDecodeBase64
+concurrentEncodeBase64

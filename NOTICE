@@ -1,0 +1,69 @@
+RokBot HarmonyOS NEXT Client
+Copyright (c) 2026 RokBot contributors
+Main project repository : https://github.com/hongfaqiu/rokbot
+License                 : RokBot Noncommercial License 1.0
+                          (SPDX: LicenseRef-RokBot-Noncommercial-1.0, see LICENSE)
+
+This repository contains the pure native HarmonyOS NEXT client for RokBot
+(ArkTS + ArkUI Stage model + @rokbot/core HAR + NAPI bridge). It contains zero
+third-party proprietary client binaries or injected web bundles.
+
+Its own contributions are licensed under the RokBot Noncommercial License 1.0
+for noncommercial use only. Commercial use of any kind is prohibited.
+
+Upstream projects and retained license
+--------------------------------------
+
+RokBot and its Host/client protocol contracts derive in part from the following
+upstream projects. Those derived portions remain subject to the upstream
+license and notices below, in addition to the RokBot Noncommercial License 1.0:
+
+  Upstream project 1 : RokBot
+  Upstream source    : https://github.com/hongfaqiu/rokbot
+  Upstream license   : RokBot Noncommercial License 1.0 (see LICENSE)
+  Upstream notice    : Copyright (c) 2026 RokBot contributors
+
+  Upstream project 2 : ProkBot
+  Upstream source    : https://gitee.com/ahaduoduoduo/ProkBot
+  Upstream license   : ProkBot Noncommercial License 1.0
+                       (unchanged copy: LICENSES/ProkBot-Noncommercial-1.0.txt)
+  Upstream notice    : Copyright (c) 2026 ProkBot contributors
+
+  Upstream project 3 : ProkBot Plus
+  Upstream source    : https://github.com/ferretgeek/prokbot-plus
+  Upstream license   : ProkBot Noncommercial License 1.0
+                       (unchanged copy: LICENSES/ProkBot-Noncommercial-1.0.txt)
+  Upstream notice    : Copyright (c) 2026 ProkBot Plus contributors
+
+Third-party OpenHarmony / OHPM components
+-----------------------------------------
+
+Third-party packages declared in oh-package.json5 are fetched via OHPM at build
+time (not vendored in source) and remain governed by their own open-source
+licenses:
+
+  1. @cangjie-tpc/prism_hybrid (v1.2.6)
+     Source  : https://gitcode.com/Cangjie-TPC/prism4cj
+     License : Apache-2.0
+
+  2. @cangjie-tpc/formula_hybrid (v1.3.0)
+     Source  : https://gitcode.com/Cangjie-TPC/formula-ffi
+     License : MIT
+
+  3. @ohos/hypium (v1.0.30, devDependency)
+     Source  : https://gitee.com/openharmony/testfwk_arkxtest
+     License : Apache-2.0
+
+  4. @ohos/hamock (v1.0.0, devDependency)
+     Source  : https://gitee.com/openharmony/testfwk_arkxtest
+     License : Apache-2.0
+
+Optional native tunnel library (libRokTailcat.so)
+-------------------------------------------------
+
+This repository builds and runs without libRokTailcat.so (loaded lazily via
+dlopen in entry/src/main/cpp/napi_init.cpp). When built or linked with
+libRokTailcat.so from the RokBot Host/network tree for tailcat:// encrypted
+transport, the Go runtime and upstream Tailscale / WireGuard-Go libraries keep
+their own BSD-3-Clause and MIT licenses as listed in the main RokBot repository
+(ios/THIRD_PARTY and host/THIRD_PARTY).
