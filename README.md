@@ -14,6 +14,8 @@
   <img src="https://img.shields.io/badge/HarmonyOS%20NEXT-API%2026%20%7C%20Stage-0a59f7?style=flat-square" alt="HarmonyOS NEXT API 26" />
   <img src="https://img.shields.io/badge/Form%20Factors-Phone%20%7C%20Foldable%20%7C%20Tri--Fold%20%7C%20Tablet%20%7C%202in1-111827?style=flat-square" alt="Form Factors" />
   <a href=".github/workflows/build-hap.yml"><img src="https://img.shields.io/badge/CI-Tests%20%26%20Build%20HAP-10b981?style=flat-square" alt="GitHub Actions HAP Build" /></a>
+  <a href="https://github.com/hongfaqiu/rokbot"><img src="https://img.shields.io/badge/Upstream-hongfaqiu%2Frokbot-1f2937?style=flat-square&logo=github" alt="Upstream: hongfaqiu/rokbot" /></a>
+  <a href="https://linux.do"><img src="https://img.shields.io/badge/LINUX%20DO-%E5%B7%B2%E9%93%BE%E6%8E%A5%E8%AE%A4%E5%8F%AF-000000?style=flat-square&logo=discourse&logoColor=white" alt="LINUX DO 社区已链接认可" /></a>
 </p>
 
 <p align="center">
@@ -26,7 +28,8 @@
   <a href="#工程架构与目录结构">工程架构</a> ·
   <a href="#当前尚未补完与待完善的功能">待完善功能</a> ·
   <a href="#自动化测试与-github-actions-自动打包">CI 自动打包</a> ·
-  <a href="#常见问题与排障">常见问题</a>
+  <a href="#常见问题与排障">常见问题</a> ·
+  <a href="#致谢与社区">致谢</a>
 </p>
 
 > [!IMPORTANT]
@@ -428,7 +431,7 @@ node --test "tests/*.test.mjs"
 1. **快速门禁（[ci.yml](.github/workflows/ci.yml)）**：每次 Push / PR 自动拦截误提交的证书、私钥或二进制产物，并在 Ubuntu 环境运行全部 156 项单测。
 2. **HAP 自动构建、签名与 Release 发布（[build-hap.yml](.github/workflows/build-hap.yml)）**：
    - **默认零配置开箱即用**：每次推送 `main`、发起 PR 或手动点击 **Run workflow** 时，自动安装缓存 HarmonyOS NEXT Command Line Tools、拉取 OHPM 依赖、执行 `hvigorw assembleHap` 编译 Release 混淆包，并上传 `*-unsigned.hap` 及 `.sha256` 到 **Actions Artifacts**。
-   - **打标签自动发版**：推送 `v*` 标签（如 `git tag v0.1.0-beta.1 && git push origin v0.1.0-beta.1`）时，自动创建或更新 **GitHub Release**（含 `-beta` 等后缀自动标记为 Pre-release），并上传 `.hap`、`rokbot-harmony-host-patch.tar.gz` 与 `.sha256`。
+   - **打标签自动发版**：推送 `v*` 标签（如 `git tag v0.1.0-beta.1 && git push origin v0.1.0-beta.1`）时，自动创建或更新 **GitHub Release**，并上传 `.hap`、`rokbot-harmony-host-patch.tar.gz` 与 `.sha256`。
    - **可选：配置 Secrets 开启自动签名**（在仓库 **Settings → Secrets and variables → Actions** 中添加后额外产出经 `verify-app` 校验的 `*-signed.hap`）：
 
      | 类型 | 名称 | 说明 |
@@ -483,6 +486,11 @@ node --test "tests/*.test.mjs"
 
 - 架构红线、代码规范与提交流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 - 安全漏洞请通过仓库 **Security → Report a vulnerability** 私密报告，切勿在公开 Issue 披露，详见 [SECURITY.md](SECURITY.md)。
+
+## 致谢与社区
+
+- **原项目致谢**：本项目基于并配套自托管 AI 助手主仓库 **[hongfaqiu/rokbot](https://github.com/hongfaqiu/rokbot)** 的服务端协议与多端生态构建，同时向其上游开源基础 **[ProkBot](https://gitee.com/ahaduoduoduo/ProkBot)**、**[ferretgeek/prokbot-plus](https://github.com/ferretgeek/prokbot-plus)** 以及 `rakazo` 在自托管部署方向的工作致以诚挚感谢。
+- **社区链接认可**：本项目感谢并已链接认可 **[LINUX DO](https://linux.do)** 社区 —— *真诚、友善、团结、专业，共建你我引以为荣之社区*。
 
 ## 许可证与免责声明
 

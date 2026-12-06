@@ -14,6 +14,8 @@
   <img src="https://img.shields.io/badge/HarmonyOS%20NEXT-API%2026%20%7C%20Stage-0a59f7?style=flat-square" alt="HarmonyOS NEXT API 26" />
   <img src="https://img.shields.io/badge/Form%20Factors-Phone%20%7C%20Foldable%20%7C%20Tri--Fold%20%7C%20Tablet%20%7C%202in1-111827?style=flat-square" alt="Form Factors" />
   <a href=".github/workflows/build-hap.yml"><img src="https://img.shields.io/badge/CI-Tests%20%26%20Build%20HAP-10b981?style=flat-square" alt="GitHub Actions HAP Build" /></a>
+  <a href="https://github.com/hongfaqiu/rokbot"><img src="https://img.shields.io/badge/Upstream-hongfaqiu%2Frokbot-1f2937?style=flat-square&logo=github" alt="Upstream: hongfaqiu/rokbot" /></a>
+  <a href="https://linux.do"><img src="https://img.shields.io/badge/Community-LINUX%20DO-000000?style=flat-square&logo=discourse&logoColor=white" alt="LINUX DO Community" /></a>
 </p>
 
 <p align="center">
@@ -26,7 +28,8 @@
   <a href="#architecture--project-structure">Architecture</a> ·
   <a href="#known-limitations--unfinished-features">Limitations</a> ·
   <a href="#automated-tests--github-actions-hap-packaging">CI Packaging</a> ·
-  <a href="#troubleshooting--faq">FAQ</a>
+  <a href="#troubleshooting--faq">FAQ</a> ·
+  <a href="#acknowledgements--community">Acknowledgements</a>
 </p>
 
 > [!IMPORTANT]
@@ -332,7 +335,7 @@ node --test "tests/*.test.mjs"
 - **[ci.yml](.github/workflows/ci.yml)**: Blocks accidental commits of signing keys/binaries and runs all 156 protocol and architecture tests on every push and PR.
 - **[build-hap.yml](.github/workflows/build-hap.yml)**:
   - **Zero-config default**: Installs HarmonyOS NEXT Command Line Tools, caches `~/.ohpm`, compiles Release ArkGuard-obfuscated `*-unsigned.hap` + `.sha256`, and uploads them to **Actions Artifacts**.
-  - **Tag-triggered Releases**: Pushing a `v*` tag (e.g. `git tag v0.1.0-beta.1 && git push origin v0.1.0-beta.1`) automatically publishes `.hap`, `rokbot-harmony-host-patch.tar.gz`, and `.sha256` assets to **GitHub Releases** (automatically marked as a Pre-release when the tag contains `-beta` / `-rc`).
+  - **Tag-triggered Releases**: Pushing a `v*` tag (e.g. `git tag v0.1.0-beta.1 && git push origin v0.1.0-beta.1`) automatically publishes `.hap`, `rokbot-harmony-host-patch.tar.gz`, and `.sha256` assets to **GitHub Releases**.
   - **Optional Signing & Tailcat Secrets/Variables** (`Settings → Secrets and variables → Actions`):
     - **Secrets**: `OHOS_SIGN_P12_BASE64`, `OHOS_SIGN_CERT_BASE64`, `OHOS_SIGN_PROFILE_BASE64`, `OHOS_SIGN_STORE_PASSPHRASE`, `OHOS_SIGN_KEY_ALIAS`, `OHOS_SIGN_KEY_PASSPHRASE` (produces verified `*-signed.hap` via `hap-sign-tool.jar`).
     - **Variables**: `TAILCAT_SO_URL` and `TAILCAT_SO_SHA256` (fetches and verifies `libRokTailcat.so` before packaging).
@@ -348,6 +351,11 @@ node --test "tests/*.test.mjs"
 - **404 on Vault / in-app `.hap` updates, missing pairing QR code, remote Box `/workspace` preview failure, or Huawei Push 400 on vanilla Host**: Unmodified upstream `hongfaqiu/rokbot` omits HarmonyOS-only endpoints and `harmonyos` platform allowlists. Run `sudo bash install.sh` from [`host-patch/`](host-patch/README.md) on your Host server to enable all of them in ~5 seconds without affecting other clients (`sudo bash install.sh --uninstall` reverts cleanly).
 
 ---
+
+## Acknowledgements & Community
+
+- **Upstream Project**: Built for and powered by the self-hosted **[hongfaqiu/rokbot](https://github.com/hongfaqiu/rokbot)** Host server and protocol ecosystem, with gratitude to its upstream foundations **[ProkBot](https://gitee.com/ahaduoduoduo/ProkBot)**, **[ferretgeek/prokbot-plus](https://github.com/ferretgeek/prokbot-plus)**, and `rakazo`'s self-hosting work.
+- **Community Recognition**: Proudly linked with and grateful to the **[LINUX DO](https://linux.do)** community.
 
 ## Contributing, Security & License
 
