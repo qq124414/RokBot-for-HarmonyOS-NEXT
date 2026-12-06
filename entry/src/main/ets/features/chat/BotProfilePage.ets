@@ -778,7 +778,6 @@ export struct BotProfilePage {
     Column({ space: 12 }) {
       HdsColorPicker({
         initialColor: resolveBotColorHex(this.draftColor),
-        isColorPickerShow: true,
         options: {
           tabs: [
             HdsColorPickerTabType.GRID,
@@ -791,11 +790,6 @@ export struct BotProfilePage {
             this.draftColor = selectedColor;
             this.draftAvatarDataUrl = '';
             this.clearCustomAvatar = true;
-          }
-        },
-        onShowStatusChanged: (shown: boolean) => {
-          if (!shown) {
-            this.customColorSheetOpen = false;
           }
         }
       })

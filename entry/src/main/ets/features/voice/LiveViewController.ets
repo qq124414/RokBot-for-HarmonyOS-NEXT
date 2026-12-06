@@ -6,6 +6,11 @@ import { liveViewManager } from '@kit.LiveViewKit';
 import { notificationManager } from '@kit.NotificationKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { getActiveBundleName } from '@rokbot/core';
+import {
+  RokDataTransferProgress,
+  RokTransferProgressInfo,
+  updateDataTransferProgressIfSupported
+} from './BackgroundProgressBridge';
 
 const ROKBOT_LIVE_VIEW_ID = 20261201;
 const LEGACY_TASK_NOTIFY_ID = 20261202;
@@ -255,12 +260,13 @@ export class LiveViewController {
           if (clickAgent !== undefined) {
             req26.wantAgent = clickAgent;
           }
-          req26.progressInfo = {
+          const initialProgress: RokTransferProgressInfo = {
             title: fullTitle,
             fileName: cleanSub,
             progressValue: clamped,
             isMute: true
           };
+          ((req26 as Object) as Record<string, Object>)['progressInfo'] = initialProgress as Object;
           taskRes = await backgroundTaskManager.startBackgroundRunning(uiCtx, req26);
         } catch {
           const reqBase = new backgroundTaskManager.ContinuousTaskRequest();
@@ -299,17 +305,18 @@ export class LiveViewController {
 
     if (LiveViewController.sysContinuousTaskId >= 0) {
       try {
-        const dtProgress: backgroundTaskManager.DataTransferProgress = {
+        const nextProgressInfo: RokTransferProgressInfo = {
+          title: fullTitle,
+          fileName: cleanSub,
+          progressValue: clamped,
+          isMute: true
+        };
+        const dtProgress: RokDataTransferProgress = {
           continuousTaskId: LiveViewController.sysContinuousTaskId,
           wantAgent: clickAgent,
-          progressInfo: {
-            title: fullTitle,
-            fileName: cleanSub,
-            progressValue: clamped,
-            isMute: true
-          }
+          progressInfo: nextProgressInfo
         };
-        backgroundTaskManager.updateDataTransferProgress(uiCtx, dtProgress);
+        updateDataTransferProgressIfSupported(uiCtx, dtProgress);
       } catch {
         // NotificationSystemLiveViewContent + downloadTemplate below also updates the live view
       }
