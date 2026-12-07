@@ -77,11 +77,32 @@ function publicRule(item) {
   return { id: item.id, rule, toolName, surface, createdAtMs: item.createdAtMs };
 }
 
-export async function routeLocalVaultAndRules(request, response, path, url, { authenticate, limiter, vault, autoApproveStore }) {
+export async function routeLocalVaultAndRules(request, response, path, url, { authenticate, limiter, vault, autoApproveStore, boxRegistry }) {
   const device = authenticate(request);
-  // Multi-tenant isolation: Host-level Vault secrets and global auto-approve rules are admin-scoped.
-  check(device?.role !== 'member', 403, '仅管理员可访问 Host 密钥库与全局自动审批规则');
+  const botId = /^\/local\/bots\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})\/box$/.exec(path)?.[1];
+  if (request.method === 'GET' && path === '/local/boxes') {
+    if (!boxRegistry) return sendJson(response, 200, { ok: true, available: false, boxes: [], bindings: {}, defaultBoxId: null });
+    const boxes = boxRegistry.list();
+    return sendJson(response, 200, { ok: true, available: true, boxes, bindings: boxRegistry.listBotBindings(),
+      defaultBoxId: boxes.find(box => box.isDefault === true)?.id ?? null });
+  }
+  if (request.method === 'GET' && botId) {
+    const resolved = boxRegistry ? boxRegistry.resolveForBot(botId) : { mode: 'none', botId, binding: 'default', available: false, box: null };
+    return sendJson(response, 200, { ok: true, ...resolved });
+  }
+  check(device?.role !== 'member', 403, '仅管理员可访问 Host 密钥库、审批审计与全局规则或更改 Box 绑定');
   if (request.method !== 'GET') limiter.check(`${path}:${device.id}`, 60);
+  if (botId && ['PUT', 'DELETE'].includes(request.method)) {
+    check(boxRegistry, 404, 'Box registry unavailable');
+    const target = request.method === 'PUT' ? (await jsonBody(request))?.executionBoxId : null;
+    const result = !target || target === 'default' ? await boxRegistry.clearBotBinding(botId) : await boxRegistry.setBotBinding(botId, target);
+    return sendJson(response, 200, { ok: true, ...result, resolved: boxRegistry.resolveForBot(botId) });
+  }
+  if (path === '/local/auto-approve-audit' && request.method === 'GET') {
+    const requested = Number(url.searchParams.get('limit') || 100);
+    const limit = Number.isNaN(requested) ? 100 : Math.max(1, Math.min(500, Math.floor(requested)));
+    return sendJson(response, 200, { ok: true, records: await autoApproveStore.recentAudit(limit) });
+  }
   if (path === '/local/vault') {
     if (request.method === 'GET') return sendJson(response, 200, { ok: true, secrets: await vault.listPublic() });
     if (['POST', 'PUT'].includes(request.method)) {

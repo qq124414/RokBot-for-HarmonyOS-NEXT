@@ -177,6 +177,7 @@ COMPOSE_FILES_RAW="$(docker inspect -f '{{ index .Config.Labels "com.docker.comp
 COMPOSE_WORKDIR="$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' "$CONTAINER")"
 CURRENT_IMAGE_ID="$(docker inspect -f '{{ .Image }}' "$CONTAINER")"
 PATCHED_LABEL="$(docker image inspect -f '{{ index .Config.Labels "dev.rokbot.harmony-patched" }}' "$CURRENT_IMAGE_ID" 2>/dev/null || true)"
+PATCHED_VERSION="$(docker image inspect -f '{{ index .Config.Labels "dev.rokbot.harmony-patch-version" }}' "$CURRENT_IMAGE_ID" 2>/dev/null || true)"
 BASE_LABEL_IMAGE="$(docker image inspect -f '{{ index .Config.Labels "dev.rokbot.harmony-base-image" }}' "$CURRENT_IMAGE_ID" 2>/dev/null || true)"
 
 [[ -n "$PROJECT" ]] || PROJECT="${PROJECT_NAME:-rokbot}"
@@ -190,6 +191,11 @@ resolve_env_file() {
   fi
   local candidates=()
   [[ -n "$HOME_DIR" ]] && candidates+=("$HOME_DIR/.env")
+  if [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != "root" && -r /etc/passwd ]]; then
+    local sudo_home
+    sudo_home="$(awk -F: -v u="$SUDO_USER" '$1 == u { print $6; exit }' /etc/passwd)"
+    [[ -n "$sudo_home" ]] && candidates+=("$sudo_home/rokbot/.env")
+  fi
   candidates+=("$HOME/rokbot/.env" "/root/rokbot/.env")
   [[ -n "$COMPOSE_WORKDIR" ]] && candidates+=("$COMPOSE_WORKDIR/.env")
   for c in "${candidates[@]}"; do
@@ -226,7 +232,10 @@ build_compose_cmd() {
   if [[ -n "$COMPOSE_FILES_RAW" ]]; then
     IFS=',' read -r -a files_arr <<< "$COMPOSE_FILES_RAW"
     for f in "${files_arr[@]}"; do
-      [[ -n "$f" ]] && COMPOSE_CMD+=(-f "$f")
+      if [[ -n "$f" ]]; then
+        [[ -f "$f" ]] || fail "Compose config file '$f' recorded on container $CONTAINER no longer exists on disk."
+        COMPOSE_CMD+=(-f "$f")
+      fi
     done
   else
     fail "Container $CONTAINER has no Compose config_files label; use --source mode instead."
@@ -248,7 +257,7 @@ if [[ "$ACTION" == "status" ]]; then
   echo "Env file:       ${DETECTED_ENV_FILE:-<none>}"
   echo "Host tag:       $HOST_TAG"
   echo "Running image:  $CURRENT_IMAGE_ID"
-  echo "Harmony label:  ${PATCHED_LABEL:-0}"
+  echo "Harmony label:  ${PATCHED_LABEL:-0}${PATCHED_VERSION:+ (v$PATCHED_VERSION)}"
   if docker image inspect "$BACKUP_TAG" >/dev/null 2>&1; then
     echo "Backup image:   $BACKUP_TAG ($(docker image inspect -f '{{.Id}}' "$BACKUP_TAG"))"
   else
@@ -260,8 +269,10 @@ if [[ "$ACTION" == "status" ]]; then
       import("node:fs").then(fs => {
         const hasVault = fs.existsSync("/opt/rokbot/server/vault.mjs");
         const hasWs = fs.existsSync("/opt/rokbot/runtime/workspace-attachments.mjs");
-        console.log(JSON.stringify({ inContainerVault: hasVault, inContainerWorkspaceAttachments: hasWs }));
-        process.exit(hasVault && hasWs ? 0 : 1);
+        const vaultSrc = hasVault ? fs.readFileSync("/opt/rokbot/server/vault.mjs", "utf8") : "";
+        const hasBoxesAndAudit = vaultSrc.includes("/local/boxes") && vaultSrc.includes("/local/auto-approve-audit");
+        console.log(JSON.stringify({ inContainerVault: hasVault, inContainerWorkspaceAttachments: hasWs, v11Routes: hasBoxesAndAudit }));
+        process.exit(hasVault && hasWs && hasBoxesAndAudit ? 0 : 1);
       });
     '
   exit $?
@@ -269,10 +280,10 @@ fi
 
 if [[ "$ACTION" == "uninstall" ]]; then
   RESTORE_ID=""
-  if docker image inspect "$BACKUP_TAG" >/dev/null 2>&1; then
-    RESTORE_ID="$(docker image inspect -f '{{.Id}}' "$BACKUP_TAG")"
-  elif [[ -n "$BASE_LABEL_IMAGE" ]] && docker image inspect "$BASE_LABEL_IMAGE" >/dev/null 2>&1; then
+  if [[ -n "$BASE_LABEL_IMAGE" ]] && docker image inspect "$BASE_LABEL_IMAGE" >/dev/null 2>&1; then
     RESTORE_ID="$(docker image inspect -f '{{.Id}}' "$BASE_LABEL_IMAGE")"
+  elif docker image inspect "$BACKUP_TAG" >/dev/null 2>&1; then
+    RESTORE_ID="$(docker image inspect -f '{{.Id}}' "$BACKUP_TAG")"
   else
     fail "No unpatched backup image found ($BACKUP_TAG). Cannot auto-revert container."
   fi
@@ -287,12 +298,13 @@ fi
 # Install action on live container
 BASE_IMAGE_ID="$CURRENT_IMAGE_ID"
 if [[ "$PATCHED_LABEL" == "1" ]]; then
-  if docker image inspect "$BACKUP_TAG" >/dev/null 2>&1; then
-    BASE_IMAGE_ID="$(docker image inspect -f '{{.Id}}' "$BACKUP_TAG")"
-    info "Container is already patched; rebuilding cleanly on top of original base $BASE_IMAGE_ID..."
-  elif [[ -n "$BASE_LABEL_IMAGE" ]] && docker image inspect "$BASE_LABEL_IMAGE" >/dev/null 2>&1; then
-    BASE_IMAGE_ID="$BASE_LABEL_IMAGE"
+  if [[ -n "$BASE_LABEL_IMAGE" ]] && docker image inspect "$BASE_LABEL_IMAGE" >/dev/null 2>&1; then
+    BASE_IMAGE_ID="$(docker image inspect -f '{{.Id}}' "$BASE_LABEL_IMAGE")"
     docker image tag "$BASE_IMAGE_ID" "$BACKUP_TAG"
+    info "Container is already patched; rebuilding cleanly on top of exact base $BASE_IMAGE_ID..."
+  elif docker image inspect "$BACKUP_TAG" >/dev/null 2>&1; then
+    BASE_IMAGE_ID="$(docker image inspect -f '{{.Id}}' "$BACKUP_TAG")"
+    info "Container is already patched; rebuilding cleanly on top of backup base $BASE_IMAGE_ID..."
   else
     BASE_IMAGE_ID="$CURRENT_IMAGE_ID"
   fi
@@ -303,21 +315,24 @@ fi
 
 TMP_BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/rokbot-harmony-patch.XXXXXX")"
 CANDIDATE_TAG="rokbot-harmony-candidate:$$"
+BUILD_BASE_TAG="rokbot-harmony-base:$$"
+docker image tag "$BASE_IMAGE_ID" "$BUILD_BASE_TAG"
 cleanup() {
   rm -rf -- "$TMP_BUILD_DIR"
-  docker image rm --no-prune "$CANDIDATE_TAG" >/dev/null 2>&1 || true
+  docker image rm --no-prune "$CANDIDATE_TAG" "$BUILD_BASE_TAG" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
 cp -R "$SCRIPT_DIR/patch-host.mjs" "$SCRIPT_DIR/overlay" "$TMP_BUILD_DIR/"
 
 cat > "$TMP_BUILD_DIR/Dockerfile" <<EOF
-FROM ${BASE_IMAGE_ID}
+FROM ${BUILD_BASE_TAG}
 COPY patch-host.mjs /tmp/harmony-host-patch/patch-host.mjs
 COPY overlay /tmp/harmony-host-patch/overlay
 RUN /exec-daemon/node /tmp/harmony-host-patch/patch-host.mjs --apply /opt/rokbot \\
  && rm -rf /tmp/harmony-host-patch /opt/rokbot/.harmony-patch-backup
 LABEL dev.rokbot.harmony-patched="1" \\
+      dev.rokbot.harmony-patch-version="1.1.0" \\
       dev.rokbot.harmony-base-image="${BASE_IMAGE_ID}"
 EOF
 

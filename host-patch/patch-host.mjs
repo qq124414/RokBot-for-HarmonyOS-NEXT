@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 const PATCH_ROOT = dirname(fileURLToPath(import.meta.url));
 const OVERLAY_ROOT = join(PATCH_ROOT, 'overlay');
 const BACKUP_DIR_NAME = '.harmony-patch-backup';
-const PATCH_VERSION = '1.0.0';
+const PATCH_VERSION = '1.1.0';
 
 const OVERLAY_FILES = [
   'server/vault.mjs',
@@ -784,17 +784,27 @@ export function canonicalAndroidDeltasPayload(manifest) {`,
 }
 
 function patchWebRoutes(source) {
+  const legacy = 'vault|auto-approve-rules|';
+  const devicePaths = legacy + 'auto-approve-audit|boxes|bots\\/[A-Za-z0-9._-]+\\/box|';
+  if (source.includes(legacy)) return replaceExact(source, 'server/web-routes.mjs (device paths upgrade)', legacy, devicePaths, devicePaths);
   return replaceExact(
     source,
     'server/web-routes.mjs (WEB_DEVICE_PATHS)',
     'files(\\/content)?|',
-    'files(\\/content)?|vault|auto-approve-rules|',
-    'vault|auto-approve-rules',
+    'files(\\/content)?|' + devicePaths,
   );
 }
 
 function patchServerIndex(source) {
-  if (source.includes('routeLocalVaultAndRules')) return source;
+  const legacyCondition = 'path === "/local/vault" || path === "/local/auto-approve-rules"';
+  const routeCondition = legacyCondition + ' || path === "/local/auto-approve-audit" || path === "/local/boxes" || ' +
+    '/^\\/local\\/bots\\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\/box$/.test(path)';
+  const registry = 'boxRegistry: typeof executionNode !== "undefined" ? (executionNode?.boxRegistry ?? null) : null,';
+  if (source.includes('routeLocalVaultAndRules')) {
+    const routes = replaceExact(source, 'server/index.mjs (local routes upgrade)', legacyCondition, routeCondition, routeCondition);
+    const dependencies = '        vault,\n        autoApproveStore,';
+    return replaceExact(routes, 'server/index.mjs (registry upgrade)', dependencies, dependencies + '\n        ' + registry, registry);
+  }
   let out = replaceExact(
     source,
     'server/index.mjs (QRCode import)',
@@ -856,12 +866,13 @@ function patchServerIndex(source) {
     out,
     'server/index.mjs (/local/vault & /local/auto-approve-rules)',
     `    if (["GET", "PUT"].includes(request.method) && path === "/local/device") {`,
-    `    if (path === "/local/vault" || path === "/local/auto-approve-rules") {
+    `    if (${routeCondition}) {
       return routeLocalVaultAndRules(request, response, path, url, {
         authenticate: req => device(req, web),
         limiter,
         vault,
         autoApproveStore,
+        ${registry}
       });
     }
     if (["GET", "PUT"].includes(request.method) && path === "/local/device") {`,
@@ -1103,7 +1114,14 @@ with stream as f:`,
 }
 
 function patchRuntimeHost(source) {
-  if (source.includes('withWorkspaceAttachments')) return source;
+  const legacyLoop = `    for (const entry of host.transcript?.rokbotBackgroundRecovery?.store?.list?.() ?? []) {`;
+  const liveWorkLoop = `    const recovery = host.transcript?.rokbotBackgroundRecovery;
+    const recoveryItems = typeof recovery?.getLiveWork === 'function' ? recovery.getLiveWork(agentId) : (recovery?.store?.list?.() ?? []);
+    for (const entry of recoveryItems) {`;
+  if (source.includes('withWorkspaceAttachments')) {
+    if (source.includes('recovery?.getLiveWork')) return source;
+    return replaceExact(source, 'runtime/host.mjs (upgrade getLiveWork)', legacyLoop, liveWorkLoop, 'recovery?.getLiveWork');
+  }
   let out = replaceExact(
     source,
     'runtime/host.mjs (import withWorkspaceAttachments)',
@@ -1121,7 +1139,9 @@ function patchRuntimeHost(source) {
       seen.add(id);
       out.push({ id, subagentId: id, subagentType: item.subagentType ?? '', title: item.title ?? item.description ?? '', status: 'running', startedAtMs: item.startedAtMs ?? 0 });
     }
-    for (const entry of host.transcript?.rokbotBackgroundRecovery?.store?.list?.() ?? []) {
+    const recovery = host.transcript?.rokbotBackgroundRecovery;
+    const recoveryItems = typeof recovery?.getLiveWork === 'function' ? recovery.getLiveWork(agentId) : (recovery?.store?.list?.() ?? []);
+    for (const entry of recoveryItems) {
       if (entry?.agentId !== agentId || entry.status !== 'running' || (entry.kind !== 'subagent' && entry.kind !== 'shell')) continue;
       if (seen.has(entry.workId)) continue;
       seen.add(entry.workId);

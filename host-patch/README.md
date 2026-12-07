@@ -16,15 +16,16 @@
    - 将 `harmonyos` 加入 `NATIVE_APP_VNC_PLATFORMS`，允许鸿蒙 ArkWeb 内嵌桌面视图直连。
 4. **后台子代理与后台 Shell 实时状态**
    - 合并原版 `getSubagents`（保留全部 `vncUrl` / 窗口信息）与 `rokbotBackgroundRecovery` 运行态任务，并在 `listAgents` 按需附加 `hasRunningBackgroundWork` / `runningSubagentCount`。
-5. **密码保险箱与全局审批规则接口**
-   - 提供 `/local/vault` 与 `/local/auto-approve-rules`（多租户模式下自动限制为管理员角色访问，普通成员返回 `403`）。
+5. **密码保险箱、审批审计与单 Bot 执行容器路由**
+   - 提供 `/local/vault`、`/local/auto-approve-rules` 与 `/local/auto-approve-audit`（多租户模式下自动限制为管理员角色访问，普通成员返回 `403`）；
+   - 提供 `/local/boxes` 与 `/local/bots/:botId/box`（支持已配对设备查询执行容器目录与当前绑定，管理员可直接切换或重置单 Bot 执行容器绑定）。
 6. **Huawei Push Kit 系统级离线推送与防重**
    - 管理后台支持上传华为 AGC 服务账号 JSON（PS256 JWT + Push REST v3），支持鸿蒙前台 SSE 流抑制与 20 秒窗口防重复推送。
 7. **HarmonyOS `.hap` / `.app` 应用内签名更新源**
    - 管理后台支持上传发布 `.hap` / `.app` 安装包，签发 ECDSA P-256 签名的 `/local/updates/harmony.json` 清单及断点续传下载。
 
 > **如果不安装本补丁包会缺失什么？**
-> 未打补丁的原版 Host 仍可完成基础配对、流式对话、模型配置、群聊、语音通话与 Bark/ntfy/Webhook 推送，但会出现：密码保险箱与全局审批规则页报 `404`、Huawei Push Kit 注册报 `400` 被禁用、应用内 `.hap` 检查更新报 `404`、「Bot 的电脑」内嵌 VNC 可能因 `Origin: null` 被拒（`403`）、远程 Box `/workspace` 未托管文件预览报 `404`、管理端无配对二维码且设备显示为普通桌面端、会话列表缺少后台恢复任务运行态提示。
+> 未打补丁的原版 Host 仍可完成基础配对、流式对话、模型配置、群聊、语音通话与 Bark/ntfy/Webhook 推送，但会出现：密码保险箱、审批审计日志与单 Bot 容器切换接口报 `404`、Huawei Push Kit 注册报 `400` 被禁用、应用内 `.hap` 检查更新报 `404`、「Bot 的电脑」内嵌 VNC 可能因 `Origin: null` 被拒（`403`）、远程 Box `/workspace` 未托管文件预览报 `404`、管理端无配对二维码且设备显示为普通桌面端、会话列表缺少后台恢复任务运行态提示。
 
 ---
 
