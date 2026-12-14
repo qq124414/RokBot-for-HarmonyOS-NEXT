@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/qq124414/RokBot-for-HarmonyOS-NEXT/releases"><img src="https://img.shields.io/badge/Release-v0.1.0--beta.1-2563eb?style=flat-square" alt="Release: v0.1.0-beta.1" /></a>
+  <a href="https://github.com/qq124414/RokBot-for-HarmonyOS-NEXT/releases"><img src="https://img.shields.io/badge/Release-v1.31.0-2563eb?style=flat-square" alt="Release: v1.31.0" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Noncommercial%201.0-f59e0b?style=flat-square" alt="License: RokBot Noncommercial License 1.0" /></a>
   <img src="https://img.shields.io/badge/HarmonyOS%20NEXT-API%2026%20%7C%20Stage-0a59f7?style=flat-square" alt="HarmonyOS NEXT API 26" />
   <img src="https://img.shields.io/badge/Form%20Factors-Phone%20%7C%20Foldable%20%7C%20Tri--Fold%20%7C%20Tablet%20%7C%202in1-111827?style=flat-square" alt="Form Factors" />
@@ -44,11 +44,11 @@ The HarmonyOS NEXT client delivers **1:1 feature and protocol parity** with the 
 
 ### 1. Private Self-Hosted Connectivity & Encrypted Networking
 
-- **No Cloud Account Required**: Pair via a **6-digit one-time pairing code** or sign in directly with **username + admin/member password**, with automatic `clientDeviceId` deduplication.
-- **Seamless Discovery & Transport**:
+- **No Cloud Account Required + Multi-Account Hardware Vault**: Pair via a **6-digit one-time pairing code** or sign in directly with **username + admin/member password**, with automatic `clientDeviceId` deduplication. Store up to **16 multi-Host / multi-tenant account credentials** inside `@kit.AssetStoreKit` / `HUKS` for instant one-tap account switching and swipe-to-delete management.
+- **Seamless Discovery, Tailcat Auto-Fallback & Speedtest**:
   - **LAN Auto-Discovery**: Built-in `_rokbot._tcp` mDNS scanner lists nearby RokBot Host instances automatically on the pairing screen;
   - **QR Scan & Deep Links**: Scan pairing QR codes via `@kit.ScanKit`, or open `rokbot-local://`, `rblocal://`, and verified `https://app.rokbot.dev` App Links;
-  - **Built-In `tailcat://` Encrypted Tunnel**: Connect remotely without a public IP or open router ports via the optional `libRokTailcat.so` transport, alongside standard LAN HTTP and public HTTPS reverse proxies.
+  - **Built-In `tailcat://` Tunnel with Automatic Public Fallback**: Automatically captures `tailcatLink` on pairing, attempts Tailcat P2P/DERP first, seamlessly falls back to the public HTTPS URL after **3.5s** if unreachable, and includes an in-app Ping/Jitter & Download/Upload speedtest card.
 
 ### 2. Multi-Protocol Model Routing & Automatic Failover
 
@@ -56,33 +56,41 @@ Configure providers and model routes directly inside the app (protected by in-me
 
 - **Three Native API Formats**: `OpenAI Chat Completions` (`openai`), `OpenAI Responses` (`openai-responses`), and `Anthropic Messages` (`anthropic`).
 - **Remote Catalog & Live Verification**: Fetch available models from your provider endpoint, configure reasoning effort, and run up to 125-second live streaming connectivity tests.
-- **6 Scenario Routes & Per-Bot Fallbacks**:
-  - Assign dedicated models to **Suggestions, Summarization, Memory Extraction, Auto Review, Subagent, and Automation**;
-  - Configure **per-Bot model routes** with up to **8 ordered fallback profiles** for automatic failover before output begins.
+- **7 Scenario Routes, Per-Bot Fallbacks & Hot Reload**:
+  - Assign dedicated models to **Suggestions, Summarization, Memory Extraction, Auto Review, Subagent, Automation, and Proactive Interactions (`proactive`)**;
+  - Configure **per-Bot model routes** with up to **8 ordered fallback profiles** for automatic failover before output begins;
+  - Inspect pending active-run reload status with admin **Force Immediate Reload** (`/local/model/reload/force`), plus `scope: "member"` personal model overrides and in-chat model switching for tenant members granted `allowModelSwitch`.
 
-### 3. Rich Native Chat, Input Suggestions v2 & Multi-Bot Groups
+### 3. Rich Native Chat, Context Monitor & Multi-Bot Groups
 
-- **Pure ArkUI Rich Transcript**:
+- **Pure ArkUI Rich Transcript & Context Monitor**:
   - Streaming Markdown rendering (headings, checklists, tables, blockquotes, `TextDataDetector`), Cangjie-powered syntax highlighting (`@cangjie-tpc/prism_hybrid`), and streaming block/inline LaTeX math (`@cangjie-tpc/formula_hybrid`);
-  - Interactive tool-call trails, command approval cards, secret request cards (`Vault`), and in-chat dynamic user forms.
+  - **Composer-Side Context Ring Pill & Full Inspector**: Persistent frosted ring gauge (`○ xx.x%`) beside 1-on-1 composers with in-place spring popover (4-category token breakdown, cache hit rate, effective threshold, one-tap **Compact Context**) plus a full Context Inspector sheet;
+  - **Compact Message Action Popover, Free Text Selection & Multi-Select Delete**: Long-press any message for a lightweight 6-emoji + 4×2 action popover (including a dedicated cross-paragraph **Select Text** sheet and quick reply suggestions), single-message delete, and inline native `Checkbox` multi-select batch deletion;
+  - **Full-Screen Composer & Long-Text-to-Document**: Expand multi-line prompts into a full-screen editor or convert long text into a document attachment in one tap;
+  - Interactive tool-call trails, command approval cards, secret request cards (`Vault`), native `Button`/`Chip` interactive forms, **one-tap Automation Suggestion cards**, **Coding Workbench link cards**, corner-stacked **message reaction badges**, and **AI Settings Catalog deep-links** (`rokbot-local://settings/<id>` jumping straight to 14+ native settings sheets);
+  - **Runs & Plans Task Center + Live View Step Sync**: Floating native `ProgressType.Capsule` header pill and system **Live View** tracking real plan step counts, expanding into a 2-tab (`To-do` / `History`) task drawer with completed checkmarks, run archives, and next-routine shortcut;
+  - **Persona-Adaptive Proactive Interactions**: Configure global and per-Bot proactive check-in cadence, daily cap, native dual-`TimePicker` quiet hours, backoff rules, and execution history.
 - **Input Suggestions v2**: Context-aware suggestion chips on composer focus (isolated per Bot), synced **Custom Phrases** management, local habit scoring, and offline draft completion.
 - **Desktop-Parity Multi-Bot Groups**: Single-sheet `"To:"` member picker supporting up to **6 Bots per group**, inline new-Bot creation during selection, automatic group naming, and atomic rollback on failure.
-- **Media & Offline Full-Text Search**: Two-tier native image cache, `@kit.PreviewKit` swipeable gallery preview, permissionless `SaveButton` batch save to system gallery, inline native `Video` playback, and millisecond local search powered by `@kit.NaturalLanguageKit` word segmentation + **SQLite FTS5**.
+- **Media & Hybrid Local + Server Full-Text Search**: Two-tier native image cache, `@kit.PreviewKit` swipeable gallery preview, permissionless `SaveButton` batch save to system gallery, inline native `Video` playback, and millisecond local search (`@kit.NaturalLanguageKit` + **SQLite FTS5**) fused with **server-side full-history search**.
 
-### 4. Offline Canvas Stage, Bot Workspace, Live VNC & Usage Analytics
+### 4. Offline Canvas Stage, Plugin Workbench, Bot Workspace, Live VNC & Analytics
 
 | Module | Capabilities |
 | :--- | :--- |
-| **Canvas Stage** | Renders interactive HTML/charts/mini-apps created by Bots inside a strict offline `@kit.ArkWeb` sandbox (external network blocked, zero JS bridges) with one-tap public share-link creation and revocation |
-| **Bot's Computer (Live VNC)** | Real-time viewing and interactive takeover of the Bot's Linux desktop container via noVNC, complete with a native HarmonyOS modifier key bar (`Ctrl` / `Alt` / `Tab` / `Esc` / arrows) |
-| **Library, Connectors & Skills** | Manage long-term Bot memories, preview reference documents natively, grant MCP & connector permissions, and author/sync Bot skills |
-| **Automations & Vault** | Inspect and edit scheduled recurring routines and execution logs; manage write-only tool secrets in the encrypted Vault |
-| **Usage Dashboard** | Custom ArkUI `Canvas` charts showing token/request trends, model/Bot breakdowns, and per-call latency logs |
+| **Canvas Stage** | Renders interactive HTML/charts/mini-apps created by Bots inside a strict offline `@kit.ArkWeb` sandbox (external network blocked, zero JS bridges) with explicit loading-state public access buttons, link regeneration, and **custom share slugs** |
+| **Plugin Marketplace & Coding Workbench *(Experimental)*** | Inspect/toggle/uninstall desktop-host plugins, browse the open **Plugin Marketplace**, manage **third-party HTTPS registries**, and launch the inline floating/split-pane **Coding Workbench (Orca)** via one-time `ui-ticket` auth |
+| **Bot's Computer (Live VNC & Multi-Box Routing)** | Real-time viewing and interactive takeover of the Bot's Linux desktop container via noVNC with a native modifier key bar, **per-Bot Execution Box binding switcher** (`Follow Default`, local/remote Box, `Instabox`, `No-Box`), **Instabox cooldown status banner**, and inline connection speedtest |
+| **Library, Published Apps, Connectors & Skills** | Manage long-term Bot memories, preview reference documents natively (including built-in offline sandboxed `.docx` / `.xlsx` / `.pptx` rendering via `@kit.BasicServicesKit` `zlib`), review **Published Apps & Publish Proposals**, grant MCP & connector permissions, and author/edit/rollback **Bot Skills with revision history** |
+| **Automations, Vault & Audit Log** | Inspect and edit scheduled recurring routines (honoring granular tenant permissions); manage write-only tool secrets, global auto-approve rules, and the **Auto-Approve Audit Log** in a segmented native view |
+| **Usage Dashboard** | Custom ArkUI `Canvas` charts showing token/request trends, model/Bot breakdowns, **admin `My Usage / All Users` scope toggle with per-user breakdown**, **average/P50 TTFT & decode-only output `tok/s`**, and per-call latency logs |
+| **Tenant RBAC, Synced Sidebar & About** | Enforces granular member permissions (`createBots`, `maxBots`, voice, computer, automations), syncs collapsible `sidebarSections` across devices, and provides a standalone About RokBot & Noncommercial Disclaimer page |
 | **Migration Wizard** | Preview and idempotently import Bots, memories, skills, and routines from legacy setups |
 
 ### 5. Real-Time Voice, Quad-Channel Push & Hardware Security
 
-- **24kHz Real-Time Voice Calls & TextReader**: Full-duplex voice calls with hardware acoustic echo cancellation (AEC) and `@kit.SpeechKit` `TextReader` floating playback controls.
+- **24kHz Real-Time Voice Calls 2.0 & TextReader**: Full-duplex voice calls with hardware acoustic echo cancellation (AEC), 550ms turn detection, and 960ms jitter pre-buffering; supports **per-Bot voice selection, `0.5x–2.0x` speech rate slider/presets, live sample preview, persistent voice-call receipt cards, and per-turn audio replay**, alongside `@kit.SpeechKit` `TextReader` floating playback controls.
 - **Flexible Push Channels**: Supports **Huawei Push Kit** system push as well as self-hosted **Bark**, **ntfy**, and **custom Webhooks**.
 - **Hardware Keystore & Biometric App Lock**: Credentials are encrypted in `@kit.AssetStoreKit` / `HUKS`; `@kit.UserAuthenticationKit` Face/Fingerprint app lock protects the main app, Share Extension, and Celia Intents (auto-relocking on background).
 
@@ -138,15 +146,16 @@ python3 deploy.py setup-key
 
 Open `http://<server-ip>:18080/admin`, enter the `setup-key` to set your **admin password (12–128 chars)**, and optionally generate a **6-digit pairing code** under **Devices & Notifications**.
 
-#### Install the HarmonyOS NEXT Host Patch Package ([`host-patch/`](host-patch/README.md), Recommended)
+#### Install the HarmonyOS NEXT Host Patch Package ([`host-patch/`](host-patch/README.md) `v2.0.1`, Recommended)
 
-Unmodified upstream `hongfaqiu/rokbot` does not yet ship HarmonyOS-specific routes and allowlists. The zero-dependency, idempotent [`host-patch/`](host-patch/README.md) bundle patches either a **running `rokbot-host` container** or an **upstream source checkout** (with `node --check` validation on every file and automatic rollback) while leaving Web, macOS, Windows, Linux, iOS, Android, and `python3 deploy.py update` 100% unaffected:
+Unmodified upstream `hongfaqiu/rokbot` does not yet ship HarmonyOS-specific routes and allowlists. The minimal 7-overlay, zero-dependency, idempotent [`host-patch/`](host-patch/README.md) bundle patches either a **running `rokbot-host` container** or an **upstream source checkout** (compatible with both `ab488ba` and latest upstream `f998b54+`, with `node --check` validation and automatic rollback) while leaving Web, macOS, Windows, Linux, iOS, Android, and `python3 deploy.py update` 100% unaffected:
 
 - `harmonyos` device identity, installation deduplication, and `/admin` pairing QR generation (`?qr=1`);
-- Remote `box` (`RemoteBox` & multi-box `RoutedSandBox`) `/workspace` range reads and attachment preview fallback;
+- Remote `box` (`RemoteBox` & multi-box `RoutedSandBox`) `/workspace` streaming range reads and attachment preview fallback;
 - `harmonyos` inline VNC `Origin: null` WebSocket allowlist;
 - Background subagent & shell recovery status merge (preserving upstream `vncUrl` window metadata);
-- `/local/vault` & `/local/auto-approve-rules` endpoints (with multi-tenant admin role enforcement);
+- **Runs & Plans Ledger (`run-ledger`)**: Per-run plan/task tracking and run history (`GET /local/tasks/:agentId?history=1`) driving header capsules, the task drawer, and HarmonyOS Live View step progress;
+- `/local/vault`, `/local/auto-approve-rules`, `/local/auto-approve-audit`, `/local/boxes`, & `/local/bots/:botId/box` endpoints (with multi-tenant admin RBAC);
 - **Huawei Push Kit** (AGC service-account PS256 JWT + Push REST v3) with foreground SSE stream suppression & 20s deduplication;
 - `/local/updates/harmony.json` ECDSA P-256 signed `.hap` / `.app` hosting with HTTP Range resume.
 
@@ -156,7 +165,7 @@ Unmodified upstream `hongfaqiu/rokbot` does not yet ship HarmonyOS-specific rout
 >
 > | Feature Area | Behavior on Unpatched Vanilla Host | With `host-patch` Installed |
 > | :--- | :--- | :--- |
-> | **Vault & Auto-Approve Rules** | `/local/vault` and `/local/auto-approve-rules` are absent and return `404` (only one-off in-chat secret prompts work; centralized secret & rule management is unavailable) | Fully supported (with multi-tenant admin RBAC) |
+> | **Vault, Audit Log & Per-Bot Box Routing** | `/local/vault`, `/local/auto-approve-rules`, `/local/auto-approve-audit`, and `/local/boxes` are absent and return `404` (centralized secret/rule/audit management and in-app per-Bot Execution Box switching are unavailable) | Fully supported (catalog read + multi-tenant admin RBAC on writes/audit) |
 > | **Huawei Push Kit** | Vanilla Host rejects `huaweiToken` (`400`) and lacks AGC config UI (client falls back to disabling Huawei Push; must use Bark / ntfy / Webhook instead) | Native Huawei Push REST v3 + foreground SSE suppression + 20s deduplication |
 > | **In-App `.hap` Self-Hosted Updates** | Vanilla `/admin` cannot upload `.hap` / `.app` packages and `/local/updates/harmony.json` returns `404` | Signed manifest + HTTP Range resumable `.hap` delivery |
 > | **"Bot's Computer" Inline VNC** | Vanilla `NATIVE_APP_VNC_PLATFORMS` only allows `Origin: null` upgrades for `ios` and `android`; HarmonyOS ArkWeb VNC connections can fail with `403` | `harmonyos` explicitly allowlisted for inline VNC |
@@ -255,7 +264,7 @@ Configure your signing Secrets on a fork (see below) to produce ready-to-install
 ```mermaid
 flowchart LR
   subgraph Entry["entry Module (ArkUI V2 & System Extensions)"]
-    Shell["WorkspaceShell (1/2/3-Pane Adaptive + route_map.json 22 Pages)"]
+    Shell["WorkspaceShell (1/2/3-Pane Adaptive + route_map.json 23 Pages)"]
     Components["components/* (Pure UI via DIP Bridge, Zero Store Imports)"]
     Store["state/* (Domain Stores / LiveView / Widget Bridge)"]
     Ext["FormExtension / ShareExtension / InsightIntents"]
@@ -288,7 +297,7 @@ flowchart LR
 ├── entry/                   # Main HAP module (ArkUI V2 features, widgets, share/intent extensions, C++ NAPI)
 ├── hvigor/                  # Hvigor build configuration
 ├── host-patch/              # Zero-side-effect Host server patch bundle (live container & source modes + rollback)
-├── tests/                   # Device-free Node.js unit & architecture parity test suite (156 assertions)
+├── tests/                   # Device-free Node.js unit & architecture parity test suite (210 assertions)
 ├── .github/workflows/       # Fast test gate (ci.yml) & automated HAP build/release pipeline (build-hap.yml)
 ├── code-linter.json5        # Official HarmonyOS ArkTS static analysis configuration
 ├── LICENSE                  # RokBot Noncommercial License 1.0
@@ -304,18 +313,16 @@ The following capabilities are **currently incomplete, require external build ar
 1. **`libRokTailcat.so` Native Tunnel Binary Not Bundled & OHOS Target Not Yet Merged Upstream**:
    - Because binary `.so` artifacts are excluded from source control, a fresh build without `libRokTailcat.so` **cannot use `tailcat://` encrypted tunnels or the local Go VNC loopback proxy (`RBProxyStart`)** (use LAN HTTP or public HTTPS instead, with `host-patch` enabled for direct VNC).
    - Upstream `hongfaqiu/rokbot`'s `host/network/build-tailcat.py` has not yet merged `--target ohos-arm64` (`ohos.go` / `ohos_proxy.go`); packaging a standalone OHOS Tailcat build patch / prebuilt release artifact is still in progress.
-2. **Multi-Host / Multi-Account Quick Switching Not Yet Implemented**:
-   - Unlike the desktop client (`listAccounts` / `switchAccount`), the HarmonyOS client currently stores a single active Host session; switching servers or tenant accounts requires disconnecting/revoking first and pairing again.
-3. **Desktop-Recent Features Not Yet Ported**:
-   - **Custom Sidebar Sections**: Conversations currently group automatically into active/read and pinned items without custom named sidebar folders;
+2. **Desktop-Only Admin & Authoring Workflows**:
+   - **Custom Named Sidebar Folder Creation & Drag Reordering**: Collapsible sidebar group states (`sidebarSections`) sync across devices, while creating/reordering arbitrary custom desktop folders remains desktop/web-only;
    - **AI Avatar Image Generation**: Supports photo picker uploads and built-in geometric avatar styles, but lacks the UI entry to generate Bot avatars via the Host image model;
-   - **In-App Multi-Tenant User Management**: Member role read-only guards and password changes work in-app, while creating/removing tenant users still requires the Host `/admin` web console;
+   - **In-App Multi-Tenant User Creation/Deletion**: Multi-account hardware vault switching, granular member permissions (`createBots`, `maxBots`, `allowModelSwitch`, etc.), and password changes work in-app, while creating/removing tenant users still requires the Host `/admin` web console;
    - **Meeting Transcription Assistant (Meetings / Local Pitman)**: Not ported.
-4. **No On-Device Shell / Computer-Use / Local Desktop App Bridges**:
+3. **No On-Device Shell / Computer-Use / Local Desktop App Bridges**:
    - Due to HarmonyOS NEXT sandboxing, desktop-only local execution (`/local-exec`), local screen/input takeover, browser cookie sync, and local Obsidian/Mail/Messages bridges are not supported—all Bot code and desktop actions execute inside the server's `box` container.
-5. **No Silent Self-Upgrade Installation**:
+4. **No Silent Self-Upgrade Installation**:
    - On retail HarmonyOS NEXT devices, after downloading and SHA-256 verifying a `.hap` update from the Host, the app hands the file to the system share sheet (`systemShare`) rather than silently replacing itself, and the new `.hap` must match the installed signing certificate and device UDID `.p7b` profile.
-6. **Huawei Push Kit & App Linking Require Personal AGC Re-Registration When Re-Signing**:
+5. **Huawei Push Kit & App Linking Require Personal AGC Re-Registration When Re-Signing**:
    - Changing `bundleName` for personal signing invalidates the default `client_id` and `https://app.rokbot.dev` App Linking association unless you register your own app in Huawei AppGallery Connect and update `entry/src/main/module.json5` (otherwise use Bark / ntfy / Webhook push and `rokbot-local://` deep links).
 
 ---
@@ -332,10 +339,10 @@ node --test "tests/*.test.mjs"
 
 ### GitHub Actions CI & HAP Packaging ([build-hap.yml](.github/workflows/build-hap.yml))
 
-- **[ci.yml](.github/workflows/ci.yml)**: Blocks accidental commits of signing keys/binaries and runs all 156 protocol and architecture tests on every push and PR.
+- **[ci.yml](.github/workflows/ci.yml)**: Blocks accidental commits of signing keys/binaries and runs all 210 protocol and architecture tests on every push and PR.
 - **[build-hap.yml](.github/workflows/build-hap.yml)**:
   - **Zero-config default**: Installs HarmonyOS NEXT Command Line Tools, caches `~/.ohpm`, compiles Release ArkGuard-obfuscated `*-unsigned.hap` + `.sha256`, and uploads them to **Actions Artifacts**.
-  - **Tag-triggered Releases**: Pushing a `v*` tag (e.g. `git tag v0.1.0-beta.1 && git push origin v0.1.0-beta.1`) automatically publishes `.hap`, `rokbot-harmony-host-patch.tar.gz`, and `.sha256` assets to **GitHub Releases**.
+  - **Tag-triggered Releases**: Pushing a `v*` tag (e.g. `git tag v1.31.0 && git push origin v1.31.0`) automatically publishes `.hap`, `rokbot-harmony-host-patch.tar.gz`, and `.sha256` assets to **GitHub Releases**.
   - **Optional Signing & Tailcat Secrets/Variables** (`Settings → Secrets and variables → Actions`):
     - **Secrets**: `OHOS_SIGN_P12_BASE64`, `OHOS_SIGN_CERT_BASE64`, `OHOS_SIGN_PROFILE_BASE64`, `OHOS_SIGN_STORE_PASSPHRASE`, `OHOS_SIGN_KEY_ALIAS`, `OHOS_SIGN_KEY_PASSPHRASE` (produces verified `*-signed.hap` via `hap-sign-tool.jar`).
     - **Variables**: `TAILCAT_SO_URL` and `TAILCAT_SO_SHA256` (fetches and verifies `libRokTailcat.so` before packaging).

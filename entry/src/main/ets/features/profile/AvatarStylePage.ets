@@ -1,3 +1,4 @@
+import { SubHeaderV2, SubHeaderV2Title } from '@kit.ArkUI';
 // Full-screen "Bot 图标样式 / Bot Icon Style" page, 1:1 port of AvatarStyleActivity.java & RBAvatarStyle.m
 // enhanced with HarmonyOS SDK 26 native ImmersiveMaterial, hdsEffect pointLight, and tactile physics.
 
@@ -15,6 +16,7 @@ import {
   RokBotStyleInfo
 } from '../../components/common/RokBotAvatarData';
 import { RokIcon } from '../../components/common/RokIcon';
+import { RokPageHeader } from '../../components/common/RokPageHeader';
 
 interface PreviewBotSpec {
   shape: string;
@@ -73,34 +75,10 @@ export struct AvatarStylePage {
 
   build() {
     Column() {
-      // Top Header Bar with native HarmonyOS floating glass + soft pointLight
-      Row({ space: 12 }) {
-        Row() {
-          RokIcon({ name: 'chevronLeft', iconSize: 20, color: RokColor.textPrimary, weight: FontWeight.Medium })
-        }
-        .width(40)
-        .height(40)
-        .justifyContent(FlexAlign.Center)
-        .backgroundColor(RokColor.glassFloating)
-        .backdropBlur(36)
-        .borderRadius(20)
-        .border({ width: 0.6, color: RokColor.glassBorder })
-        .shadow({ radius: 14, color: RokColor.glassShadow, offsetX: 0, offsetY: 3 })
-        .clickEffect(RokHarmonyEffects.tactileLight())
-        .onClick(() => this.onClose())
-
-        Text(RBL($r('app.string.bot_icon_style')))
-          .fontSize(19)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(RokColor.textPrimary)
-          .layoutWeight(1)
-      }
-      .width('100%')
-      .padding({
-        left: 16,
-        right: 16,
-        top: Math.max(10, this.avoidTopVp + 6),
-        bottom: 10
+      RokPageHeader({
+        title: RBL($r('app.string.bot_icon_style')),
+        bottomPadding: 10,
+        onBack: () => this.onClose()
       })
 
       Scroll() {
@@ -153,11 +131,7 @@ export struct AvatarStylePage {
 
           // Style Selection List
           Column({ space: 6 }) {
-            Text(RBL($r('app.string.style')))
-              .fontSize(12)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(RokColor.textSecondary)
-              .padding({ left: 6 })
+            SubHeaderV2({ title: new SubHeaderV2Title({ primaryTitle: RBL($r('app.string.style')) }) })
 
             Column() {
               Repeat<RokBotStyleInfo>(ROKBOT_AVATAR_STYLES)

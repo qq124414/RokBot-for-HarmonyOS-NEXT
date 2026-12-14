@@ -1,9 +1,13 @@
 import { RokAgentSummary, TransportState } from '@rokbot/core';
 import { ActiveSheetKind, RokAppStore } from '../../state/RokAppStore';
+import { RokTaskAndProactiveStore } from '../../state/RokTaskAndProactiveStore';
+import { RokUiStateV2 } from '../../state/RokUiStateV2';
 import { RokWorkspaceController } from '../../state/RokWorkspaceController';
 import { RBL } from '../../theme/RokLocalize';
 import { RokColor } from '../../theme/RokTheme';
 import { NewChatChooserSheet } from '../group/NewChatChooserSheet';
+import { PluginWorkbenchSheet } from '../plugins/PluginWorkbenchSheet';
+import { TaskProgressSheet } from '../tasks/TaskProgressSheet';
 import { AgentListPane } from './AgentListPane';
 
 // Pure HarmonyOS NEXT System Route Map shell: Navigation(this.navStack) resolves all 22 destinations
@@ -15,6 +19,8 @@ export struct WorkspaceShell {
 
   @Local ws: RokWorkspaceController = RokWorkspaceController.connect();
   @Local store: RokAppStore = RokAppStore.getInstance();
+  @Local taskStore: RokTaskAndProactiveStore = RokTaskAndProactiveStore.connect();
+  @Local ui: RokUiStateV2 = RokUiStateV2.connect();
 
   private get navStack(): NavPathStack { return this.ws.navStack; }
   private get agentsList(): Array<RokAgentSummary> { return this.store.agents; }
@@ -85,8 +91,75 @@ export struct WorkspaceShell {
     })
   }
 
+  private taskDrawerSubtitle(): string {
+    const g = this.taskStore.getGlobalTaskState();
+    return g.headline.length > 0 ? g.headline : RBL($r('app.string.b1_tasks_idle_status'));
+  }
+
+  private taskDrawerSheetOptions(): SheetOptions {
+    // Same floating-glass recipe as the bottom search pill / floating buttons:
+    // translucent rok_glass_floating fill + background blur + rok_glass_border hairline.
+    const opts: SheetOptions = {
+      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+      dragBar: true,
+      showClose: true,
+      title: {
+        title: RBL($r('app.string.b1_task_progress_title')),
+        subtitle: this.taskDrawerSubtitle()
+      },
+      scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+      preferType: this.ws.isSplitNav ? SheetType.SIDE : SheetType.BOTTOM,
+      blurStyle: BlurStyle.Thin,
+      backgroundColor: RokColor.glassFloating,
+      borderWidth: 0.6,
+      borderColor: RokColor.glassBorder,
+      onWillAppear: () => {
+        this.taskStore.onDrawerWillAppear();
+      },
+      onWillDismiss: (dismissAction: DismissSheetAction) => {
+        this.taskStore.handleDrawerWillDismiss(dismissAction);
+      },
+      onWillDisappear: () => {
+        this.taskStore.onDrawerWillDisappear();
+      },
+      onDisappear: () => {
+        this.taskStore.onDrawerDisappear();
+      }
+    };
+    return opts;
+  }
+
+  @Builder
+  private buildPluginDrawerSheet() {
+    PluginWorkbenchSheet({
+      pluginId: this.ws.activePluginId,
+      sessionId: this.ws.activePluginSessionId,
+      machineId: this.ws.activePluginMachineId,
+      isModalDrawer: true,
+      onClose: () => {
+        this.ws.closePluginWorkbench();
+      }
+    })
+  }
+
+  @Builder
+  private buildTaskDrawerSheet() {
+    TaskProgressSheet({
+      initialAgentId: this.taskStore.scopedTasksAgentId.length > 0
+        ? this.taskStore.scopedTasksAgentId
+        : (this.taskStore.getGlobalTaskState().preferredAgentId.length > 0
+          ? this.taskStore.getGlobalTaskState().preferredAgentId
+          : this.activeAgentId),
+      isModalDrawer: true,
+      onClose: () => {
+        this.taskStore.closeDrawer();
+      }
+    })
+  }
+
   build() {
-    Navigation(this.navStack) {
+    Stack() {
+      Navigation(this.navStack) {
       AgentListPane({
         agents: this.agentsList,
         activeAgentId: this.activeAgentId,
@@ -158,5 +231,32 @@ export struct WorkspaceShell {
         this.ws.newChatSheetOpen = false;
       }
     })
+
+      Column()
+        .width(0)
+        .height(0)
+        .bindSheet(this.taskStore.taskDrawerOpen, this.buildTaskDrawerSheet(), this.taskDrawerSheetOptions())
+
+      Column()
+        .width(0)
+        .height(0)
+        .bindSheet(this.ws.pluginDrawerOpen, this.buildPluginDrawerSheet(), {
+          detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+          dragBar: true,
+          showClose: true,
+          title: {
+            title: this.ws.activePluginId === 'coding-agents'
+              ? RBL($r('app.string.plg_coding_card_title'))
+              : RBL($r('app.string.plg_workbench_title'))
+          },
+          preferType: this.ws.isSplitNav ? SheetType.SIDE : SheetType.BOTTOM,
+          backgroundColor: RokColor.bgPrimary,
+          onDisappear: () => {
+            this.ws.pluginDrawerOpen = false;
+          }
+        })
+    }
+    .width('100%')
+    .height('100%')
   }
 }

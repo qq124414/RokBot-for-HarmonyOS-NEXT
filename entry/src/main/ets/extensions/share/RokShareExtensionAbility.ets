@@ -1,5 +1,6 @@
-import { ShareExtensionAbility, UIExtensionContentSession, Want } from '@kit.AbilityKit';
+import { Configuration, ConfigurationConstant, ShareExtensionAbility, UIExtensionContentSession, Want } from '@kit.AbilityKit';
 import { systemShare } from '@kit.ShareKit';
+import { RokUiStateV2 } from '../../state/RokUiStateV2';
 import { RokResources } from '../../theme/RokResources';
 
 export interface SharedFileMeta {
@@ -11,6 +12,9 @@ export interface SharedFileMeta {
 export default class RokShareExtensionAbility extends ShareExtensionAbility {
   onSessionCreate(want: Want, session: UIExtensionContentSession): void {
     RokResources.attach(this.context);
+    const ui = RokUiStateV2.connect();
+    ui.systemColorDark = this.context.config?.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    ui.recomputeEffectiveDark();
     const storage = new LocalStorage();
     storage.setOrCreate<UIExtensionContentSession>('shareSession', session);
     void systemShare.getSharedData(want).then((sharedData: systemShare.SharedData) => {
@@ -38,5 +42,15 @@ export default class RokShareExtensionAbility extends ShareExtensionAbility {
     }).finally(() => {
       session.loadContent('extensions/share/ShareTargetPage', storage);
     });
+  }
+
+  onConfigurationUpdate(newConfig: Configuration): void {
+    RokResources.attach(this.context);
+    const ui = RokUiStateV2.connect();
+    if (newConfig.colorMode !== undefined) {
+      ui.systemColorDark = newConfig.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+      ui.recomputeEffectiveDark();
+    }
+    ui.resourceRev += 1;
   }
 }

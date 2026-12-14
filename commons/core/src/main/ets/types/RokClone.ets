@@ -1,4 +1,4 @@
-import { RokAgentSummary, TranscriptEntry, TranscriptToolCall } from './RokTypes';
+import { RokAgentSummary, TranscriptEntry, TranscriptReactionItem, TranscriptToolCall, VoiceCallTurnItem } from './RokTypes';
 
 // ArkTS has no object spread: these are the only field-by-field copies, so a new field is added in one place.
 
@@ -61,6 +61,14 @@ export function cloneEntry(src: TranscriptEntry): TranscriptEntry {
     widgetRespondedValue: src.widgetRespondedValue,
     widgetDismissed: src.widgetDismissed,
     cardKind: src.cardKind,
+    reactions: src.reactions?.map((item: TranscriptReactionItem): TranscriptReactionItem => ({ emoji: item.emoji, by: item.by })),
+    voiceCallId: src.voiceCallId,
+    voiceCallDurationMs: src.voiceCallDurationMs,
+    voiceCallEnding: src.voiceCallEnding,
+    voiceCallTurns: src.voiceCallTurns?.map((turn: VoiceCallTurnItem): VoiceCallTurnItem => {
+      const copy: VoiceCallTurnItem = { id: turn.id, speaker: turn.speaker, text: turn.text, atMs: turn.atMs };
+      return copy;
+    }),
     cardTitle: src.cardTitle,
     cardMeta: src.cardMeta,
     isInternalActivity: src.isInternalActivity,
@@ -80,6 +88,8 @@ export function cloneEntry(src: TranscriptEntry): TranscriptEntry {
   };
   return copy;
 }
+
+export { cloneEntry as cloneTranscriptEntry };
 
 export function cloneToolCall(src: TranscriptToolCall): TranscriptToolCall {
   const copy: TranscriptToolCall = {

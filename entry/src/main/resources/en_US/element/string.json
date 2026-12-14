@@ -1574,7 +1574,7 @@
     },
     {
       "name": "rokbot_1_3_0_is_up_to_date",
-      "value": "RokBot 0.1.0-beta.1 is up to date"
+      "value": "RokBot 1.31.0 is up to date"
     },
     {
       "name": "check_again",
@@ -3163,6 +3163,1406 @@
     {
       "name": "load_video_preview",
       "value": "Tap to load inline video"
+    },
+    {
+      "name": "excel_spreadsheet",
+      "value": "Excel Spreadsheet"
+    },
+    {
+      "name": "ppt_presentation",
+      "value": "PPT Presentation"
+    },
+    {
+      "name": "b1_task_progress_title",
+      "value": "Tasks"
+    },
+    {
+      "name": "b1_bot_task_progress_title",
+      "value": "Bot Task Progress"
+    },
+    {
+      "name": "b1_show_task_capsule",
+      "value": "Show Task Progress Capsule"
+    },
+    {
+      "name": "b1_show_task_capsule_desc",
+      "value": "Show inline task capsule in chat header; tasks remain accessible in Bot Details"
+    },
+    {
+      "name": "b1_tasks_syncing",
+      "value": "Syncing task progress…"
+    },
+    {
+      "name": "b1_no_active_tasks",
+      "value": "No active tasks"
+    },
+    {
+      "name": "b1_task_steps_heading",
+      "value": "Current Task Steps"
+    },
+    {
+      "name": "b1_add_task_step",
+      "value": "Add Step"
+    },
+    {
+      "name": "b1_task_step_placeholder",
+      "value": "Enter task step title…"
+    },
+    {
+      "name": "b1_nudge_bot",
+      "value": "Nudge Bot"
+    },
+    {
+      "name": "b1_nudging_bot",
+      "value": "Notifying Bot…"
+    },
+    {
+      "name": "b1_clear_completed_tasks",
+      "value": "Clear Done"
+    },
+    {
+      "name": "b1_live_workers_heading",
+      "value": "Live Background Workers"
+    },
+    {
+      "name": "b1_worker_calls_fmt",
+      "value": "%s calls"
+    },
+    {
+      "name": "b1_worker_stalled",
+      "value": "Stalled"
+    },
+    {
+      "name": "b1_abort_worker",
+      "value": "Abort"
+    },
+    {
+      "name": "b1_recent_activity_heading",
+      "value": "Recent Activity"
+    },
+    {
+      "name": "b1_status_queued",
+      "value": "Queued"
+    },
+    {
+      "name": "b1_status_in_progress",
+      "value": "In Progress"
+    },
+    {
+      "name": "b1_status_for_review",
+      "value": "Needs Review"
+    },
+    {
+      "name": "b1_status_done",
+      "value": "Done"
+    },
+    {
+      "name": "b1_status_canceled",
+      "value": "Canceled"
+    },
+    {
+      "name": "b1_tasks_open_fmt",
+      "value": "%s active"
+    },
+    {
+      "name": "b1_tasks_updated_notice",
+      "value": "Task progress updated"
+    },
+    {
+      "name": "b1_proactive_interactions",
+      "value": "Proactive Interactions"
+    },
+    {
+      "name": "b1_proactive_enable_global",
+      "value": "Enable Proactive Interactions"
+    },
+    {
+      "name": "b1_proactive_enable_global_desc",
+      "value": "Task milestone updates and persona-adaptive check-ins"
+    },
+    {
+      "name": "b1_proactive_persona_adapt",
+      "value": "Adapt Style to Bot Persona"
+    },
+    {
+      "name": "b1_proactive_persona_adapt_desc",
+      "value": "Auto-detect tone and cadence from Bot profile and memory"
+    },
+    {
+      "name": "b1_proactive_quiet_hours",
+      "value": "Enable Quiet Hours"
+    },
+    {
+      "name": "b1_proactive_quiet_hours_desc",
+      "value": "Pause non-blocking check-ins during quiet hours"
+    },
+    {
+      "name": "b1_proactive_default_mode",
+      "value": "Default Mode"
+    },
+    {
+      "name": "b1_proactive_quiet_range",
+      "value": "Quiet Hours Start / End (HH:MM)"
+    },
+    {
+      "name": "b1_proactive_max_daily",
+      "value": "Max Daily Per Bot"
+    },
+    {
+      "name": "b1_proactive_save_global",
+      "value": "Save Global Settings"
+    },
+    {
+      "name": "b1_proactive_model_route_link",
+      "value": "Proactive & Progress Model"
+    },
+    {
+      "name": "b1_proactive_per_bot_heading",
+      "value": "Per-Bot Persona Rules"
+    },
+    {
+      "name": "b1_proactive_today_quota_fmt",
+      "value": "Today %s/%s"
+    },
+    {
+      "name": "b1_proactive_inferred_persona",
+      "value": "Inferred Persona"
+    },
+    {
+      "name": "b1_proactive_bot_mode",
+      "value": "Bot Proactive Mode"
+    },
+    {
+      "name": "b1_proactive_style_override",
+      "value": "Interaction Tone Style"
+    },
+    {
+      "name": "b1_proactive_quiet_override",
+      "value": "Quiet Hours Rule"
+    },
+    {
+      "name": "b1_proactive_custom_hint",
+      "value": "Custom Proactive Hint (optional)"
+    },
+    {
+      "name": "b1_proactive_custom_hint_placeholder",
+      "value": "e.g. Check today's blockers or summarize key findings…"
+    },
+    {
+      "name": "b1_proactive_test_now",
+      "value": "Test Check-in"
+    },
+    {
+      "name": "b1_proactive_testing",
+      "value": "Testing…"
+    },
+    {
+      "name": "b1_proactive_saved_notice",
+      "value": "Proactive settings saved"
+    },
+    {
+      "name": "b1_proactive_history_heading",
+      "value": "Recent Proactive History"
+    },
+    {
+      "name": "b1_proactive_history_empty",
+      "value": "No proactive check-in history yet"
+    },
+    {
+      "name": "b1_proactive_back_to_global",
+      "value": "Global Settings"
+    },
+    {
+      "name": "b1_mode_inherit",
+      "value": "Inherit Default"
+    },
+    {
+      "name": "b1_mode_full",
+      "value": "Full Proactive"
+    },
+    {
+      "name": "b1_mode_task_only",
+      "value": "Task Milestones Only"
+    },
+    {
+      "name": "b1_mode_off",
+      "value": "Off"
+    },
+    {
+      "name": "b1_style_auto",
+      "value": "Auto-Adapt from Persona"
+    },
+    {
+      "name": "b1_style_executive",
+      "value": "Executive Assistant"
+    },
+    {
+      "name": "b1_style_companion",
+      "value": "Warm Companion"
+    },
+    {
+      "name": "b1_style_coach",
+      "value": "Accountability Coach"
+    },
+    {
+      "name": "b1_style_researcher",
+      "value": "Research Analyst"
+    },
+    {
+      "name": "b1_style_concise",
+      "value": "Minimal & Quiet"
+    },
+    {
+      "name": "b1_quiet_inherit",
+      "value": "Follow Global Hours"
+    },
+    {
+      "name": "b1_quiet_custom",
+      "value": "Custom Hours"
+    },
+    {
+      "name": "b1_quiet_off",
+      "value": "No Quiet Hours (24/7)"
+    },
+    {
+      "name": "b1_decision_sent",
+      "value": "Sent"
+    },
+    {
+      "name": "b1_decision_silent",
+      "value": "Stayed Silent"
+    },
+    {
+      "name": "b1_decision_superseded",
+      "value": "Superseded"
+    },
+    {
+      "name": "b1_decision_unavailable",
+      "value": "Unavailable"
+    },
+    {
+      "name": "b1_about_and_disclaimer",
+      "value": "About & Disclaimer"
+    },
+    {
+      "name": "b1_about_rokbot_section",
+      "value": "About RokBot"
+    },
+    {
+      "name": "b1_about_client_version_fmt",
+      "value": "Client Version %s"
+    },
+    {
+      "name": "b1_about_host_version_fmt",
+      "value": "Connected Host %s"
+    },
+    {
+      "name": "b1_about_hero_summary",
+      "value": "A self-hosted private AI assistant: your data stays local, you choose your own models, and all clients stay in sync."
+    },
+    {
+      "name": "b1_about_main_repo",
+      "value": "RokBot Main Repository"
+    },
+    {
+      "name": "b1_about_main_repo_desc",
+      "value": "Host server, cross-platform releases, and documentation"
+    },
+    {
+      "name": "b1_about_harmony_repo",
+      "value": "HarmonyOS NEXT Client Repository"
+    },
+    {
+      "name": "b1_about_harmony_repo_desc",
+      "value": "Pure native HarmonyOS NEXT ArkTS client source and companion Host patch"
+    },
+    {
+      "name": "b1_about_issues",
+      "value": "Issues & Feedback"
+    },
+    {
+      "name": "b1_about_issues_desc",
+      "value": "Report bugs or request features"
+    },
+    {
+      "name": "b1_about_website",
+      "value": "Official Website"
+    },
+    {
+      "name": "b1_about_website_desc",
+      "value": "Project overview and feature showcase"
+    },
+    {
+      "name": "b1_about_license",
+      "value": "License"
+    },
+    {
+      "name": "b1_about_license_desc",
+      "value": "Personal, self-hosted, noncommercial use only"
+    },
+    {
+      "name": "b1_about_security",
+      "value": "Security"
+    },
+    {
+      "name": "b1_about_security_desc",
+      "value": "Report vulnerabilities privately via SECURITY.md"
+    },
+    {
+      "name": "b1_disclaimer_section",
+      "value": "Disclaimer"
+    },
+    {
+      "name": "b1_disclaimer_p1",
+      "value": "RokBot is an independent community open-source project and is not affiliated with, endorsed by, or sponsored by any third-party commercial model provider, desktop vendor, or upstream trademark holder. All third-party trademarks belong to their respective owners."
+    },
+    {
+      "name": "b1_disclaimer_p2",
+      "value": "This software is provided \"as is\", without warranty of any kind. Licensed under the RokBot Noncommercial License 1.0 for personal, self-hosted, and noncommercial use only. Please comply with applicable laws and your model provider's terms of service."
+    },
+    {
+      "name": "b2_voice_settings_title",
+      "value": "Voice & Speed Settings"
+    },
+    {
+      "name": "b2_voice_call_hub_label",
+      "value": "Voice Call & Voice"
+    },
+    {
+      "name": "b2_voice_auto_title",
+      "value": "Automatic Voice"
+    },
+    {
+      "name": "b2_voice_auto_desc",
+      "value": "Let the Host pick the best voice for this Bot's persona and language"
+    },
+    {
+      "name": "b2_voice_speed_section",
+      "value": "Speech Speed"
+    },
+    {
+      "name": "b2_voice_speed_reset",
+      "value": "Reset 1.0x"
+    },
+    {
+      "name": "b2_voice_catalog_section",
+      "value": "Available Voices"
+    },
+    {
+      "name": "b2_voice_preview_btn",
+      "value": "Preview"
+    },
+    {
+      "name": "b2_voice_stop_btn",
+      "value": "Stop"
+    },
+    {
+      "name": "b2_voice_sample_sentence",
+      "value": "Hello, I am your personal assistant, ready for our voice call."
+    },
+    {
+      "name": "b2_voice_live_apply_hint",
+      "value": "Call active: voice and speed updates apply immediately to the next reply."
+    },
+    {
+      "name": "b2_voice_service_unavailable_hint",
+      "value": "No cloud voice catalog returned by Host; automatic or on-device speech synthesis will be used."
+    },
+    {
+      "name": "b2_voice_pref_saved_toast",
+      "value": "Voice and speed preference saved"
+    },
+    {
+      "name": "b2_voice_preview_failed_toast",
+      "value": "Voice preview unavailable"
+    },
+    {
+      "name": "b2_voice_call_card_title",
+      "value": "Voice Call"
+    },
+    {
+      "name": "b2_voice_call_turns_fmt",
+      "value": "%s turns"
+    },
+    {
+      "name": "b2_voice_call_ended_label",
+      "value": "Call ended"
+    },
+    {
+      "name": "b2_voice_call_disconnected_label",
+      "value": "Disconnected"
+    },
+    {
+      "name": "b2_voice_call_failed_label",
+      "value": "Call failed"
+    },
+    {
+      "name": "b2_voice_call_expand",
+      "value": "Show transcript"
+    },
+    {
+      "name": "b2_voice_call_collapse",
+      "value": "Hide transcript"
+    },
+    {
+      "name": "b2_voice_call_no_turns",
+      "value": "No recorded spoken turns in this call"
+    },
+    {
+      "name": "b2_voice_replay_failed_toast",
+      "value": "Voice replay unavailable"
+    },
+    {
+      "name": "b3_saved_accounts_section",
+      "value": "Saved Accounts & Hosts"
+    },
+    {
+      "name": "b3_saved_accounts_quick_switch",
+      "value": "Quick Switch Saved Account"
+    },
+    {
+      "name": "b3_add_account_btn",
+      "value": "Add Another Account or Host"
+    },
+    {
+      "name": "b3_account_active_badge",
+      "value": "Active"
+    },
+    {
+      "name": "b3_account_switched_toast",
+      "value": "Switched to %s"
+    },
+    {
+      "name": "b3_account_switch_failed_toast",
+      "value": "Could not switch account; please verify connection"
+    },
+    {
+      "name": "b3_remove_account_title",
+      "value": "Remove Saved Account"
+    },
+    {
+      "name": "b3_remove_account_msg_fmt",
+      "value": "Remove \"%s\" from the device hardware vault and revoke its device token?"
+    },
+    {
+      "name": "b3_accounts_count_fmt",
+      "value": "%s accounts"
+    },
+    {
+      "name": "b3_prefer_tailcat_title",
+      "value": "Prefer Tailcat Direct"
+    },
+    {
+      "name": "b3_prefer_tailcat_desc",
+      "value": "Attempt peer-to-peer tunnel first and automatically fall back to public URL if unreachable"
+    },
+    {
+      "name": "b3_route_tailcat_direct",
+      "value": "Tailcat Direct"
+    },
+    {
+      "name": "b3_route_public_fallback",
+      "value": "Public Fallback"
+    },
+    {
+      "name": "b3_route_direct_url",
+      "value": "Direct URL"
+    },
+    {
+      "name": "b3_permissions_card_title",
+      "value": "Account Permissions & Model Policy"
+    },
+    {
+      "name": "b3_perm_enabled",
+      "value": "Allowed"
+    },
+    {
+      "name": "b3_perm_restricted",
+      "value": "Restricted"
+    },
+    {
+      "name": "b3_perm_max_bots_fmt",
+      "value": "Up to %s Bots"
+    },
+    {
+      "name": "b3_perm_unlimited_bots",
+      "value": "Unlimited"
+    },
+    {
+      "name": "b3_perm_model_switch_label",
+      "value": "In-Chat Model Switch"
+    },
+    {
+      "name": "b3_perm_allowed_models_fmt",
+      "value": "Allowed models: %s"
+    },
+    {
+      "name": "b3_perm_all_models_allowed",
+      "value": "All configured models allowed"
+    },
+    {
+      "name": "b3_create_bot_disabled_notice",
+      "value": "Bot creation is disabled for this member account"
+    },
+    {
+      "name": "b3_max_bots_reached_fmt",
+      "value": "Bot limit reached for this account (%s)"
+    },
+    {
+      "name": "b3_feature_disabled_by_admin",
+      "value": "This capability is not enabled for your account"
+    },
+    {
+      "name": "b3_member_switch_model_title",
+      "value": "Switch Model for This Bot"
+    },
+    {
+      "name": "b3_member_switch_model_prompt_fmt",
+      "value": "Please switch this conversation's model to %s"
+    },
+    {
+      "name": "b3_member_switch_sent_toast",
+      "value": "Sent model switch request: %s"
+    },
+    {
+      "name": "b3_reload_waiting_title",
+      "value": "Model Reload Pending"
+    },
+    {
+      "name": "b3_reload_waiting_desc_fmt",
+      "value": "%s active turn(s) in progress. Changes will apply when idle, or you can force reload now."
+    },
+    {
+      "name": "b3_reload_force_btn",
+      "value": "Force Apply Now"
+    },
+    {
+      "name": "b3_reload_forcing_btn",
+      "value": "Forcing Reload…"
+    },
+    {
+      "name": "b3_reload_force_confirm_title",
+      "value": "Force Apply Model Configuration"
+    },
+    {
+      "name": "b3_reload_force_confirm_msg",
+      "value": "The Host will allow a brief grace period for active turns and then restart the runtime to apply the new model settings immediately. Continue?"
+    },
+    {
+      "name": "b3_reload_force_requested_toast",
+      "value": "Force model reload requested"
+    },
+    {
+      "name": "b3_usage_ttft_label",
+      "value": "Avg First Token (TTFT)"
+    },
+    {
+      "name": "b3_usage_tps_label",
+      "value": "Throughput (tok/s)"
+    },
+    {
+      "name": "b3_usage_p50_fmt",
+      "value": "Median P50 %s"
+    },
+    {
+      "name": "b3_usage_decode_only_hint",
+      "value": "Decode speed excluding TTFT"
+    },
+    {
+      "name": "b3_empty_member_no_create_desc",
+      "value": "No conversations assigned to this member account yet. Switch accounts or ask an administrator for access."
+    },
+    {
+      "name": "b4_exec_box_section",
+      "value": "Execution Box for This Bot"
+    },
+    {
+      "name": "b4_exec_box_follow_default",
+      "value": "Follow Host Default Box"
+    },
+    {
+      "name": "b4_exec_box_follow_default_fmt",
+      "value": "Follow Default (%s)"
+    },
+    {
+      "name": "b4_exec_box_switch_title",
+      "value": "Select Execution Box"
+    },
+    {
+      "name": "b4_exec_box_saved_toast",
+      "value": "Updated execution box binding"
+    },
+    {
+      "name": "b4_exec_box_save_failed_toast",
+      "value": "Could not update execution box"
+    },
+    {
+      "name": "b4_instabox_cooling_title",
+      "value": "Instabox Machine Cooling Down"
+    },
+    {
+      "name": "b4_instabox_cooling_retry_sec_fmt",
+      "value": "The free cloud instance is in a brief cooldown window and can resume in about %s s."
+    },
+    {
+      "name": "b4_instabox_cooling_retry_at_fmt",
+      "value": "The free cloud instance is cooling down and can resume around %s."
+    },
+    {
+      "name": "b4_instabox_cooling_generic_desc",
+      "value": "This cloud execution box is in a temporary provider cooldown rather than a network outage. Retry shortly."
+    },
+    {
+      "name": "b4_speedtest_card_title",
+      "value": "Host Latency & Throughput Speedtest"
+    },
+    {
+      "name": "b4_speedtest_run_btn",
+      "value": "Run Speed Test"
+    },
+    {
+      "name": "b4_speedtest_running_btn",
+      "value": "Testing…"
+    },
+    {
+      "name": "b4_speedtest_ping_label",
+      "value": "Ping RTT"
+    },
+    {
+      "name": "b4_speedtest_jitter_fmt",
+      "value": "Jitter %s ms"
+    },
+    {
+      "name": "b4_speedtest_download_label",
+      "value": "Download"
+    },
+    {
+      "name": "b4_speedtest_upload_label",
+      "value": "Upload"
+    },
+    {
+      "name": "b4_speedtest_phase_ping",
+      "value": "Measuring round-trip ping…"
+    },
+    {
+      "name": "b4_speedtest_phase_download",
+      "value": "Measuring download bandwidth…"
+    },
+    {
+      "name": "b4_speedtest_phase_upload",
+      "value": "Measuring incompressible random upload…"
+    },
+    {
+      "name": "b4_reaction_by_fmt",
+      "value": "Reacted by %s"
+    },
+    {
+      "name": "b4_vault_tab_secrets_rules",
+      "value": "Secrets & Rules"
+    },
+    {
+      "name": "b4_vault_tab_audit_log",
+      "value": "Audit Log"
+    },
+    {
+      "name": "b4_audit_empty_title",
+      "value": "No Auto-Approve Audit Entries Yet"
+    },
+    {
+      "name": "b4_audit_empty_desc",
+      "value": "Matched allow rules, logged evaluations, and high-impact blocks will appear here newest-first."
+    },
+    {
+      "name": "b4_audit_decision_approve",
+      "value": "Auto-Approved"
+    },
+    {
+      "name": "b4_audit_decision_log",
+      "value": "Logged"
+    },
+    {
+      "name": "b4_audit_decision_refuse",
+      "value": "Refused"
+    },
+    {
+      "name": "b4_audit_decision_hold",
+      "value": "Held for User"
+    },
+    {
+      "name": "b1_ask_status_update",
+      "value": "Ask Update"
+    },
+    {
+      "name": "b1_tasks_idle_status",
+      "value": "Idle"
+    },
+    {
+      "name": "b1_worker_settled",
+      "value": "Settled"
+    },
+    {
+      "name": "b1_proactive_unanswered_fmt",
+      "value": "Unanswered %s"
+    },
+    {
+      "name": "b1_proactive_in_quiet",
+      "value": "Quiet hours"
+    },
+    {
+      "name": "b1_proactive_backed_off",
+      "value": "Backed off"
+    },
+    {
+      "name": "b1_proactive_manual_test",
+      "value": "Manual test"
+    },
+    {
+      "name": "b1_proactive_advanced_cadence",
+      "value": "Cadence & Backoff"
+    },
+    {
+      "name": "b1_proactive_min_interval_fmt",
+      "value": "Min interval %s min"
+    },
+    {
+      "name": "b1_proactive_checkin_interval_fmt",
+      "value": "Check-in %s min"
+    },
+    {
+      "name": "b1_proactive_milestone_interval_fmt",
+      "value": "Milestone %s min"
+    },
+    {
+      "name": "b1_proactive_backoff_fmt",
+      "value": "Backoff after %s"
+    },
+    {
+      "name": "b1_tab_tasks",
+      "value": "Tasks"
+    },
+    {
+      "name": "b1_tab_activity",
+      "value": "Activity"
+    },
+    {
+      "name": "b1_no_recent_activity",
+      "value": "No recent activity"
+    },
+    {
+      "name": "b1_refresh_progress",
+      "value": "Refresh"
+    },
+    {
+      "name": "b1_run_background",
+      "value": "Running in background"
+    },
+    {
+      "name": "b1_run_incomplete",
+      "value": "Incomplete"
+    },
+    {
+      "name": "b1_tab_history",
+      "value": "History"
+    },
+    {
+      "name": "b1_tab_todo",
+      "value": "To-do"
+    },
+    {
+      "name": "b1_no_run_history",
+      "value": "No runs yet"
+    },
+    {
+      "name": "b1_next_routine",
+      "value": "Next routine"
+    },
+    {
+      "name": "b1_run_plan_heading",
+      "value": "Plan"
+    },
+    {
+      "name": "mt_usage_scope_self",
+      "value": "My Usage"
+    },
+    {
+      "name": "mt_usage_scope_all",
+      "value": "All Users"
+    },
+    {
+      "name": "mt_by_user",
+      "value": "By User"
+    },
+    {
+      "name": "mt_member_model_scope_title",
+      "value": "Personal Model Routing"
+    },
+    {
+      "name": "mt_member_model_scope_hint",
+      "value": "Choose your personal default model and per-Bot overrides within the admin-approved profiles. Host providers and keys remain protected."
+    },
+    {
+      "name": "mt_account_default_model",
+      "value": "Account Default Model"
+    },
+    {
+      "name": "ctx_window_title",
+      "value": "Context Window"
+    },
+    {
+      "name": "ctx_window_subtitle",
+      "value": "Live token breakdown, cache hit rate & compaction threshold"
+    },
+    {
+      "name": "ctx_used_label",
+      "value": "Used Context"
+    },
+    {
+      "name": "ctx_remaining_label",
+      "value": "Remaining"
+    },
+    {
+      "name": "ctx_cache_hit_label",
+      "value": "Cache Hit"
+    },
+    {
+      "name": "ctx_est_turns_label",
+      "value": "Est. Turns Left"
+    },
+    {
+      "name": "ctx_est_turns_fmt",
+      "value": "~%s turns"
+    },
+    {
+      "name": "ctx_health_healthy",
+      "value": "Healthy"
+    },
+    {
+      "name": "ctx_health_elevated",
+      "value": "Elevated"
+    },
+    {
+      "name": "ctx_health_near",
+      "value": "Near Threshold"
+    },
+    {
+      "name": "ctx_health_over",
+      "value": "Over Threshold"
+    },
+    {
+      "name": "ctx_health_unknown",
+      "value": "No Data"
+    },
+    {
+      "name": "ctx_compaction_section",
+      "value": "Auto Compaction"
+    },
+    {
+      "name": "ctx_threshold_label",
+      "value": "Effective Threshold"
+    },
+    {
+      "name": "ctx_input_budget_label",
+      "value": "Input Budget / Output Reserve"
+    },
+    {
+      "name": "ctx_last_compacted_label",
+      "value": "Last Compacted"
+    },
+    {
+      "name": "ctx_force_compact_btn",
+      "value": "Compact Context Now"
+    },
+    {
+      "name": "ctx_compacting_btn",
+      "value": "Compacting Context..."
+    },
+    {
+      "name": "ctx_compact_confirm_title",
+      "value": "Force compact context?"
+    },
+    {
+      "name": "ctx_compact_confirm_msg",
+      "value": "Summarizes earlier messages to free up context window space. If the Bot is currently running, the active turn will be interrupted."
+    },
+    {
+      "name": "ctx_compact_done_toast",
+      "value": "Context compacted"
+    },
+    {
+      "name": "ctx_compact_failed_toast",
+      "value": "Failed to compact context"
+    },
+    {
+      "name": "ctx_cat_all",
+      "value": "All"
+    },
+    {
+      "name": "ctx_cat_system",
+      "value": "System"
+    },
+    {
+      "name": "ctx_cat_tools",
+      "value": "Tools"
+    },
+    {
+      "name": "ctx_cat_results",
+      "value": "Results"
+    },
+    {
+      "name": "ctx_cat_chat",
+      "value": "Chat"
+    },
+    {
+      "name": "ctx_breakdown_title",
+      "value": "Breakdown"
+    },
+    {
+      "name": "ctx_items_empty",
+      "value": "No context entries in this category"
+    },
+    {
+      "name": "ctx_load_failed",
+      "value": "Could not load context window data"
+    },
+    {
+      "name": "ctx_detail_more",
+      "value": "Details"
+    },
+    {
+      "name": "ctx_auto_on",
+      "value": "Auto On"
+    },
+    {
+      "name": "ctx_auto_off",
+      "value": "Auto Off"
+    },
+    {
+      "name": "ctx_trigger_rule_label",
+      "value": "Trigger"
+    },
+    {
+      "name": "ctx_source_live",
+      "value": "Live"
+    },
+    {
+      "name": "ctx_source_cached",
+      "value": "Cached"
+    },
+    {
+      "name": "ctx_source_compacted",
+      "value": "Compacted"
+    },
+    {
+      "name": "ctx_source_transcript",
+      "value": "Estimated"
+    },
+    {
+      "name": "ctx_source_inflight",
+      "value": "In flight"
+    },
+    {
+      "name": "ctx_th_src_model",
+      "value": "Model override"
+    },
+    {
+      "name": "ctx_th_src_percent",
+      "value": "Global %"
+    },
+    {
+      "name": "ctx_th_src_absolute",
+      "value": "Global fixed"
+    },
+    {
+      "name": "ctx_th_src_default",
+      "value": "Default 90%"
+    },
+    {
+      "name": "ctx_th_capped",
+      "value": "capped"
+    },
+    {
+      "name": "ctx_idle_immediate",
+      "value": "Immediate"
+    },
+    {
+      "name": "ctx_idle_sec_fmt",
+      "value": "After %ss idle"
+    },
+    {
+      "name": "ctx_idle_min_fmt",
+      "value": "After %sm idle"
+    },
+    {
+      "name": "ctx_never_compacted",
+      "value": "None yet"
+    },
+    {
+      "name": "ctx_output_reserve_fmt",
+      "value": "Reserve %s"
+    },
+    {
+      "name": "msgdel_delete_single",
+      "value": "Delete Message"
+    },
+    {
+      "name": "msgdel_select_text",
+      "value": "Select Text"
+    },
+    {
+      "name": "msgdel_select_text_hint",
+      "value": "Press and drag to freely select any text"
+    },
+    {
+      "name": "msgact_select",
+      "value": "Select"
+    },
+    {
+      "name": "msgact_suggest",
+      "value": "Replies"
+    },
+    {
+      "name": "msgact_read",
+      "value": "Read"
+    },
+    {
+      "name": "msgact_player",
+      "value": "Player"
+    },
+    {
+      "name": "msgact_multi",
+      "value": "Multi"
+    },
+    {
+      "name": "msgdel_select_multi",
+      "value": "Select Messages"
+    },
+    {
+      "name": "msgdel_quick_replies",
+      "value": "Quick Replies"
+    },
+    {
+      "name": "msgdel_selected_count_fmt",
+      "value": "%s selected"
+    },
+    {
+      "name": "msgdel_select_all",
+      "value": "All"
+    },
+    {
+      "name": "msgdel_clear_selection",
+      "value": "Clear"
+    },
+    {
+      "name": "msgdel_delete_btn_fmt",
+      "value": "Delete (%s)"
+    },
+    {
+      "name": "msgdel_confirm_title",
+      "value": "Delete selected messages?"
+    },
+    {
+      "name": "msgdel_confirm_single_msg",
+      "value": "This message will be permanently removed from the conversation history."
+    },
+    {
+      "name": "msgdel_confirm_multi_fmt",
+      "value": "%s selected messages will be permanently removed from the conversation history."
+    },
+    {
+      "name": "msgdel_deleted_toast_fmt",
+      "value": "Deleted %s message(s)"
+    },
+    {
+      "name": "msgdel_failed_toast",
+      "value": "Failed to delete messages"
+    },
+    {
+      "name": "msgdel_loading_replies",
+      "value": "Generating quick reply suggestions..."
+    },
+    {
+      "name": "msgdel_no_replies",
+      "value": "No quick reply suggestions available"
+    },
+    {
+      "name": "msgdel_quick_react_label",
+      "value": "Quick React"
+    },
+    {
+      "name": "msgdel_react_sent_toast",
+      "value": "Reaction added"
+    },
+    {
+      "name": "u131_auto_suggest_title",
+      "value": "Suggested Routine"
+    },
+    {
+      "name": "u131_auto_suggest_accept",
+      "value": "Add Routine"
+    },
+    {
+      "name": "u131_auto_suggest_added",
+      "value": "Routine added"
+    },
+    {
+      "name": "u131_auto_suggest_already",
+      "value": "Routine already exists"
+    },
+    {
+      "name": "u131_auto_suggest_unavailable",
+      "value": "Suggestion no longer available"
+    },
+    {
+      "name": "u131_composer_expand",
+      "value": "Expand editor"
+    },
+    {
+      "name": "u131_composer_fullscreen_title",
+      "value": "Compose Message"
+    },
+    {
+      "name": "u131_composer_send",
+      "value": "Send"
+    },
+    {
+      "name": "u131_composer_attach_long_text",
+      "value": "Attach as Document"
+    },
+    {
+      "name": "u131_composer_long_text_attached",
+      "value": "Attached long text as a document"
+    },
+    {
+      "name": "plg_title",
+      "value": "Plugins & Marketplace"
+    },
+    {
+      "name": "plg_experimental_tag",
+      "value": "Experimental"
+    },
+    {
+      "name": "plg_tab_installed",
+      "value": "Installed"
+    },
+    {
+      "name": "plg_tab_marketplace",
+      "value": "Marketplace"
+    },
+    {
+      "name": "plg_search_placeholder",
+      "value": "Search official, community or third-party plugins..."
+    },
+    {
+      "name": "plg_cat_all",
+      "value": "All"
+    },
+    {
+      "name": "plg_cat_dev",
+      "value": "Dev"
+    },
+    {
+      "name": "plg_cat_auto",
+      "value": "Automation"
+    },
+    {
+      "name": "plg_cat_prod",
+      "value": "Productivity"
+    },
+    {
+      "name": "plg_cat_util",
+      "value": "Utilities"
+    },
+    {
+      "name": "plg_no_online_machine",
+      "value": "No online desktop plugin host detected. Enable plugins on your desktop client first."
+    },
+    {
+      "name": "plg_open_workbench",
+      "value": "Open Workbench"
+    },
+    {
+      "name": "plg_coding_card_title",
+      "value": "Coding Workbench"
+    },
+    {
+      "name": "plg_coding_card_subtitle",
+      "value": "Inspect live session, approvals and diffs in-chat"
+    },
+    {
+      "name": "plg_install",
+      "value": "Install"
+    },
+    {
+      "name": "plg_installed",
+      "value": "Installed"
+    },
+    {
+      "name": "plg_uninstall",
+      "value": "Uninstall"
+    },
+    {
+      "name": "plg_registries_title",
+      "value": "Third-Party Registries"
+    },
+    {
+      "name": "plg_registry_url_placeholder",
+      "value": "HTTPS registry JSON URL"
+    },
+    {
+      "name": "plg_registry_name_placeholder",
+      "value": "Label (optional)"
+    },
+    {
+      "name": "plg_registry_add",
+      "value": "Add Registry"
+    },
+    {
+      "name": "plg_source_official",
+      "value": "Official"
+    },
+    {
+      "name": "plg_source_community",
+      "value": "Community"
+    },
+    {
+      "name": "plg_source_third_party",
+      "value": "Third-Party"
+    },
+    {
+      "name": "plg_workbench_title",
+      "value": "Plugin Workbench"
+    },
+    {
+      "name": "plg_workbench_loading",
+      "value": "Issuing secure ticket and loading workbench..."
+    },
+    {
+      "name": "plg_workbench_error",
+      "value": "Could not open plugin workbench"
+    },
+    {
+      "name": "u131_skill_new",
+      "value": "New Skill"
+    },
+    {
+      "name": "u131_skill_edit",
+      "value": "Edit"
+    },
+    {
+      "name": "u131_skill_history",
+      "value": "Revisions"
+    },
+    {
+      "name": "u131_skill_revert",
+      "value": "Revert to This Version"
+    },
+    {
+      "name": "u131_skill_reverted_toast",
+      "value": "Skill reverted"
+    },
+    {
+      "name": "u131_skill_saved_toast",
+      "value": "Skill saved"
+    },
+    {
+      "name": "u131_skill_deleted_toast",
+      "value": "Skill deleted"
+    },
+    {
+      "name": "u131_skill_no_revisions",
+      "value": "No revision history yet"
+    },
+    {
+      "name": "u131_skill_name_placeholder",
+      "value": "Skill name"
+    },
+    {
+      "name": "u131_skill_desc_placeholder",
+      "value": "Short description (optional)"
+    },
+    {
+      "name": "u131_skill_content_placeholder",
+      "value": "Enter skill instructions and workflow body..."
+    },
+    {
+      "name": "u131_canvas_custom_slug",
+      "value": "Custom Page Address"
+    },
+    {
+      "name": "u131_canvas_slug_placeholder",
+      "value": "Lowercase letters, numbers, and hyphens"
+    },
+    {
+      "name": "u131_canvas_slug_saved",
+      "value": "Page address updated"
+    },
+    {
+      "name": "u131_canvas_slug_invalid",
+      "value": "Invalid slug (2-62 lowercase letters, digits or hyphens)"
+    },
+    {
+      "name": "canvas_enable_public_btn",
+      "value": "Enable Public Access"
+    },
+    {
+      "name": "canvas_enabling_public_btn",
+      "value": "Generating public link..."
+    },
+    {
+      "name": "canvas_disable_public_btn",
+      "value": "Disable Public Access"
+    },
+    {
+      "name": "canvas_disabling_public_btn",
+      "value": "Setting private..."
+    },
+    {
+      "name": "canvas_regenerating_link_btn",
+      "value": "Regenerating link..."
+    },
+    {
+      "name": "canvas_public_enabled_toast",
+      "value": "Public access enabled"
+    },
+    {
+      "name": "canvas_public_disabled_toast",
+      "value": "Canvas set to private"
+    },
+    {
+      "name": "canvas_link_regenerated_toast",
+      "value": "Public link regenerated"
+    },
+    {
+      "name": "u131_apps_section_title",
+      "value": "Published Apps"
+    },
+    {
+      "name": "u131_apps_proposals_title",
+      "value": "Pending Publish Proposals"
+    },
+    {
+      "name": "u131_apps_confirm_publish",
+      "value": "Confirm Publish"
+    },
+    {
+      "name": "u131_apps_dismiss",
+      "value": "Dismiss"
+    },
+    {
+      "name": "u131_apps_open",
+      "value": "Open"
+    },
+    {
+      "name": "u131_apps_public",
+      "value": "Public"
+    },
+    {
+      "name": "u131_apps_private",
+      "value": "Private"
+    },
+    {
+      "name": "u131_apps_published_toast",
+      "value": "App publish confirmed"
     }
   ]
 }

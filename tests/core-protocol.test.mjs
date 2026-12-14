@@ -154,7 +154,7 @@ const { VoiceCallManager } = await import(new URL('media/VoiceCallManager.ets', 
 const { SpeechService } = await import(new URL('media/SpeechService.ets', core));
 const { fileIo } = await import('kit:@kit.CoreFileKit');
 const { bundleManager } = await import('kit:@kit.AbilityKit');
-const { ArkTSUtils, collections, taskpool } = await import('kit:@kit.ArkTS');
+const { ArkTSUtils, collections, taskpool, util } = await import('kit:@kit.ArkTS');
 const { netHandover, netQuality } = await import('kit:@kit.NetworkBoostKit');
 const { default: nativeBridge } = await import('kit:librokbot_native.so');
 const { hilog } = await import('kit:@kit.PerformanceAnalysisKit');
@@ -671,7 +671,7 @@ test('without the TTS capability, a host speech failure propagates unchanged', a
   await assert.rejects(speech.synthesizeSpeechToFile('hello', ''), caught => caught === error);
 });
 
-function voiceFixture(t, overrides = {}) {
+function voiceFixture(t, overrides = {}, loadPreference) {
   const states = [], transcripts = [], levels = [], sent = [], rpc = [], released = [], hardware = {};
   const routes = [];
   const socket = {}, audioCallbacks = {};
@@ -714,7 +714,7 @@ function voiceFixture(t, overrides = {}) {
     assert.equal(method, 'getAgentTranscriptWindow');
     return { entries: body.limit === 12 ? [] : [{ seq: 1, entry: { role: 'assistant', text: '听得到。' } }] };
   }, async raw() { throw new HostError(503, 'Speech unavailable'); }, ...overrides };
-  const call = new VoiceCallManager(client);
+  const call = new VoiceCallManager(client, undefined, loadPreference);
   const start = () => call.start({ abilityInfo: { bundleName: 'test', name: 'test' }, cacheDir }, 'bot', {
     onStateChanged: (...args) => states.push(args), onTranscript: (...args) => transcripts.push(args), onAudioLevel: level => levels.push(level) });
   const frame = (type, props = {}) => socket.message(null, JSON.stringify({ type, ...props }));
@@ -759,6 +759,217 @@ test('transcription preserves recorder bytes and sends the MIME for M4A, WAV and
 });
 
 const settleVoice = () => new Promise(setImmediate);
+
+test('voice options: parse bounds and candidates, including malformed and unavailable catalogs', async t => {
+  const defaults = { enabled: false, automatic: true, speedMin: 0.5, speedMax: 2, speedDefault: 1, voices: [] };
+  for (const raw of [{}, null, [], { enabled: 'yes', automatic: 1, speed: { min: NaN, max: Infinity }, voices: 'bad' }]) {
+    assert.deepEqual(har.parseVoiceCallOptions(raw), defaults);
+  }
+  const catalog = { enabled: true, automatic: false, speed: { min: -5, max: 7, default: 9 }, voices: [
+    null, { id: ' ' }, { id: 3 }, { id: ' a ', name: 'Alice', languages: ['en', 4, 'fr'] }, { id: 'b', name: '' }] };
+  const expected = { ...defaults, enabled: true, automatic: false, speedDefault: 2, voices: [
+    { id: 'a', name: 'Alice', languages: ['en', 'fr'] }, { id: 'b', name: 'b', languages: [] }] };
+  assert.deepEqual(har.parseVoiceCallOptions(catalog), expected);
+  assert.deepEqual(har.parseVoiceCallOptions({ speed: { min: 1.3, max: 1.2 } }),
+    { ...defaults, speedMin: 1.3, speedMax: 1.3, speedDefault: 1.3 });
+  const api = new RokCore(); let failure;
+  t.mock.method(api.http, 'json', async (...args) => { assert.deepEqual(args, ['/local/voice/options', 'GET']);
+    if (failure) throw failure; return catalog; });
+  assert.deepEqual(await api.getVoiceOptions(), expected);
+  for (failure of [new HostError(404, ''), new HostError(503, ''), new Error('offline')]) assert.deepEqual(await api.getVoiceOptions(), defaults);
+  failure = new HostError(403, 'forbidden'); await assert.rejects(api.getVoiceOptions(), failure);
+});
+
+test('voice preferences: normalize speed, persist per bot, and distinguish automatic, legacy and denied PUTs', async t => {
+  for (const [input, speed] of [[0.1, 0.5], [3, 2], [1.236, 1.24], [0, 1], [-1, 1], [Infinity, 1], [NaN, 1]]) {
+    assert.deepEqual(har.normalizeBotVoicePreference({ voiceId: '  ', speed: input }), { voiceId: '', speed });
+  }
+  const api = new RokCore(), disk = new Map(), puts = [], live = [];
+  t.mock.method(api.secure, 'read', async key => disk.get(key) || '');
+  t.mock.method(api.secure, 'write', async (key, data) => { disk.set(key, data); });
+  t.mock.method(api.voice, 'setLiveVoicePreference', (...args) => live.push(args));
+  let code = 200, result = {};
+  t.mock.method(api.http, 'json', async (path, method, body) => {
+    assert.equal(path, '/local/voice/preference'); assert.equal(method, 'PUT'); puts.push(body);
+    if (code !== 200) throw new HostError(code, 'unavailable'); return result;
+  });
+  const automatic = { voiceId: '', speed: 1 };
+  assert.deepEqual(await api.loadBotVoicePreference('a'), automatic);
+  for (const [agentId, pref, status, expectedVoice] of [
+    ['a', { voiceId: ' alice ', speed: 1.257 }, 200, { id: 'alice', speed: 1.26 }],
+    ['b', { voiceId: '', speed: 0.4 }, 404, { id: '', speed: 0.5 }], ['b', automatic, 501, null]]) {
+    code = status; assert.equal(await api.saveBotVoicePreference(agentId, pref), true);
+    assert.deepEqual(puts.at(-1), { agentId, voice: expectedVoice });
+    assert.deepEqual(live.at(-1), [agentId, har.normalizeBotVoicePreference(pref)]);
+    assert.deepEqual(await api.loadBotVoicePreference(agentId), har.normalizeBotVoicePreference(pref));
+  }
+  assert.deepEqual(await api.loadBotVoicePreference('a'), { voiceId: 'alice', speed: 1.26 });
+  code = 200; result = { applied: false }; assert.equal(await api.saveBotVoicePreference('b', automatic), false);
+  for (code of [401, 403, 500]) await assert.rejects(api.saveBotVoicePreference('b', automatic), err => err.code === code);
+});
+
+test('voice call records: parse turn aliases and timestamps; accept RPC envelopes or a bare record', async t => {
+  const raw = { callId: 'c', agentId: 'a', model: 'Host', startedAt: '2026-01-01T00:00:00Z', endedAtMs: 1767225602500,
+    ending: 'disconnected', turns: [{ text: '  ' }, { role: 'user', transcript: ' hi ', timestampMs: '123' },
+      { id: 's', speaker: 'bot', text: ' hello ', atMs: 500 }] };
+  const record = { callId: 'c', agentId: 'a', model: 'Host', startedAtMs: 1767225600000, endedAtMs: raw.endedAtMs,
+    durationMs: 2500, ending: 'disconnected', turns: [{ id: '1', speaker: 'user', text: 'hi', atMs: 123 },
+      { id: 's', speaker: 'assistant', text: 'hello', atMs: 500 }] };
+  assert.deepEqual(har.parseVoiceCallRecord(raw), record);
+  assert.equal(har.parseVoiceCallRecord({ turns: [null, {}] }), null);
+  assert.equal(har.parseVoiceCallRecord({ id: 'c', durationMs: -1 }).durationMs, 0);
+  assert.equal(har.parseVoiceCallRecord({ turns: [{ text: 'yes' }] }).turns.length, 1);
+  const api = new RokCore(); let response;
+  t.mock.method(api.http, 'rpc', async (...args) => {
+    assert.deepEqual(args, ['getVoiceCall', { id: 'a', agentId: 'a', callId: 'c' }]);
+    if (response instanceof Error) throw response; return response;
+  });
+  for (response of [raw, { record: raw }, { voiceCall: raw }]) assert.deepEqual(await api.getVoiceCallRecord('a', 'c'), record);
+  for (response of [{ record: {} }, new Error('offline')]) assert.equal(await api.getVoiceCallRecord('a', 'c'), null);
+});
+
+test('voice call transcript cards: inline, wrapped and receipt-only entries remain visible and clone turns independently', () => {
+  const raw = { callId: 'saved', startedAtMs: 100, endedAtMs: 600, ending: 'failed', turns: [{ transcript: ' yes ', role: 'user' }] };
+  for (const item of [{ kind: 'voice-call', ...raw }, { kind: 'message', message: { type: 'voice-call', ...raw } },
+    { kind: 'message', voiceCall: raw }, { kind: 'message', message: { voiceCall: raw } }, { record: raw },
+    { kind: 'event', event: { type: 'voice-call', ...raw } }]) {
+    const entry = normalizeEntry({ entry: item }, 'a', '');
+    assert.equal(entry.cardKind, 'voice-call'); assert.equal(entry.isInternalActivity, false); assert.notEqual(entry.role, 'tool');
+    assert.equal(entry.voiceCallId, 'saved'); assert.equal(entry.voiceCallDurationMs, 500); assert.equal(entry.voiceCallEnding, 'failed');
+    assert.deepEqual(entry.voiceCallTurns, [{ id: '0', speaker: 'user', text: 'yes', atMs: 0 }]);
+    const copy = har.cloneEntry(entry);
+    for (const key of ['voiceCallId', 'voiceCallDurationMs', 'voiceCallEnding', 'voiceCallTurns']) assert.deepEqual(copy[key], entry[key]);
+    copy.voiceCallTurns[0].text = 'changed'; copy.voiceCallTurns.push({}); assert.equal(entry.voiceCallTurns[0].text, 'yes');
+    assert.equal(entry.voiceCallTurns.length, 1);
+  }
+  const receipt = normalizeEntry({ kind: 'message', callId: 'short', message: { role: 'assistant', type: 'voice-call', durationMs: 42 } }, 'a', '');
+  assert.equal(receipt.cardKind, 'voice-call'); assert.equal(receipt.isInternalActivity, false); assert.equal(receipt.role, 'assistant');
+  assert.equal(receipt.voiceCallId, 'short'); assert.equal(receipt.voiceCallDurationMs, 42); assert.equal(receipt.voiceCallEnding, 'hung-up');
+  assert.deepEqual(receipt.voiceCallTurns, []);
+  const pending = normalizeEntry({ role: 'assistant', text: '已派出子代理，等结果回来。' }, 'a', '');
+  receipt.text = 'no pending tasks'; const task = derivePendingBackgroundTask([pending]); assert.ok(task);
+  assert.deepEqual(derivePendingBackgroundTask([pending, receipt]), task);
+  assert.deepEqual(deriveBackgroundTasksFromRawTail([{ kind: 'message', isStreaming: true, voiceCall: raw }]), []);
+  assert.equal(har.cloneEntry(pending).voiceCallTurns, undefined);
+});
+
+test('voice call official Host nested call receipt, conversation/nudges recovery, durationSec, and empty-id RPC guard', async t => {
+  const officialEntry = {
+    id: 'entry-uuid-should-not-win',
+    kind: 'voice-call',
+    call: {
+      callId: 'real-call-42',
+      agentId: 'bot-assistant',
+      durationMs: 32400,
+      endedAtMs: 1767225632400,
+      ending: 'hung-up',
+      turnCount: 2,
+      description: 'Discussed deployment plan'
+    }
+  };
+  const parsed = normalizeEntry({ entry: officialEntry }, 'bot-assistant', '');
+  assert.equal(parsed.cardKind, 'voice-call');
+  assert.equal(parsed.isInternalActivity, false);
+  assert.equal(parsed.voiceCallId, 'real-call-42');
+  assert.equal(parsed.voiceCallDurationMs, 32400);
+  assert.equal(parsed.voiceCallEnding, 'hung-up');
+  assert.equal(parsed.cardTitle, 'Discussed deployment plan');
+  assert.equal(parsed.cardMeta, '2');
+  assert.equal(parsed.timestampMs, 1767225632400);
+
+  const partialWithNudge = har.parseVoiceCallRecord({
+    call: { callId: 'c-partial', durationSec: 18.4, ending: 'hung-up' },
+    conversation: {
+      turns: [{ id: 'n1', speaker: 'caller', text: '帮我查一下日志', atMs: 1000 }],
+      nudges: [{ id: 'n1', request: '帮我查一下日志', answer: '已查到两条告警记录', answeredAtMs: 2500 }]
+    }
+  });
+  assert.equal(partialWithNudge.callId, 'c-partial');
+  assert.equal(partialWithNudge.durationMs, 18400);
+  assert.deepEqual(partialWithNudge.turns, [
+    { id: 'n1', speaker: 'user', text: '帮我查一下日志', atMs: 1000 },
+    { id: 'n1-assistant', speaker: 'assistant', text: '已查到两条告警记录', atMs: 2500 }
+  ]);
+
+  const nudgesOnly = har.parseVoiceCallRecord({
+    callId: 'c-nudge-only',
+    durationSeconds: 12,
+    nudges: [{ id: 'u1', prompt: '你好', reply: '你好，有什么可以帮你？', atMs: 100, answeredAtMs: 400 }]
+  });
+  assert.equal(nudgesOnly.durationMs, 12000);
+  assert.deepEqual(nudgesOnly.turns, [
+    { id: 'u1', speaker: 'user', text: '你好', atMs: 100 },
+    { id: 'u1-assistant', speaker: 'assistant', text: '你好，有什么可以帮你？', atMs: 400 }
+  ]);
+
+  const api = new RokCore();
+  const rpcMock = t.mock.method(api.http, 'rpc', async () => null);
+  assert.equal(await api.getVoiceCallRecord('', 'real-call-42'), null);
+  assert.equal(await api.getVoiceCallRecord('bot-assistant', '  '), null);
+  assert.equal(rpcMock.mock.callCount(), 0);
+  assert.equal(await api.getVoiceCallRecord('bot-assistant', 'real-call-42'), null);
+  assert.equal(rpcMock.mock.callCount(), 1);
+});
+
+test('voice replay: clean text, respect per-bot voice, and cancel during fetch or native playback', async t => {
+  const api = new RokCore(), requests = [], players = [];
+  api.context = { cacheDir: '/cache' };
+  const pref = { voiceId: ' selected ', speed: 3 };
+  const load = t.mock.method(api.secure, 'loadBotVoicePreference', async () => ({ voiceId: '', speed: 0.75 }));
+  const firstReply = Promise.withResolvers();
+  const wav = testWav([23]); const success = { audioBase64: Buffer.from(wav).toString('base64'), mimeType: 'audio/wav', cache: 'hit' };
+  t.mock.method(util.Base64Helper.prototype, 'decodeSync', base64 => {
+    const decoded = Buffer.from(base64, 'base64'), backing = new Uint8Array(decoded.length + 8);
+    backing.set(decoded, 4); return backing.subarray(4, 4 + decoded.length);
+  });
+  t.mock.method(api.http, 'json', async (...args) => { requests.push(args); return requests.length === 1 ? firstReply.promise : success; });
+  t.mock.method(api.speech, 'playCallAudio', async (bytes, cacheDir, playback, speakerOn) => {
+    assert.deepEqual(bytes, wav); assert.equal(cacheDir, '/cache'); assert.equal(speakerOn, true);
+    const gate = Promise.withResolvers(); playback.onCancel = gate.resolve; players.push(gate); await gate.promise;
+  });
+  const preview = api.previewVoiceSample('bot', '[hi](https://host) ` ok', pref);
+  assert.equal(api.isVoicePreviewOrReplayActive(), true);
+  const replay = api.replayVoiceCallTurn('bot', 'user', '  words ```omitted``` '); await settleVoice();
+  assert.deepEqual(requests, [
+    ['/local/voice/replay', 'POST', { agentId: 'bot', speaker: 'assistant', text: 'hi ` ok', voice: { id: 'selected', speed: 2 } }, 60000],
+    ['/local/voice/replay', 'POST', { agentId: 'bot', speaker: 'user', text: 'words', voice: { id: '', speed: 0.75 } }, 60000]]);
+  assert.deepEqual(load.mock.calls[0].arguments, ['bot']);
+  firstReply.resolve(success); assert.equal(await preview, false); assert.equal(players.length, 1); assert.equal(api.isVoicePreviewOrReplayActive(), true);
+  assert.equal(await api.previewVoiceSample('bot', 'https://host/only', pref), false);
+  assert.equal(await replay, false); assert.equal(api.isVoicePreviewOrReplayActive(), false); assert.equal(requests.length, 2);
+  const completed = api.replayVoiceCallTurn('bot', 'other', 'done'); await settleVoice(); players.at(-1).resolve();
+  assert.equal(await completed, true); assert.equal(requests.at(-1)[2].speaker, 'assistant'); assert.equal(api.isVoicePreviewOrReplayActive(), false);
+});
+
+test('voice replay: fall back to binary speech or device TTS only for compatible Host failures', async t => {
+  const api = new RokCore(), pref = { voiceId: 'named', speed: 1.25 }; api.context = { cacheDir: '/cache' };
+  let status, legacyCode = 0; const wav = testWav([42]);
+  t.mock.method(api.http, 'json', async () => { throw new HostError(status, 'no replay'); });
+  const binary = t.mock.method(api.http, 'raw', async (...args) => {
+    assert.deepEqual(args, ['/local/audio/speech', 'POST', { text: 'hi', voice: 'named', speed: 1.25 }, 60000, '', true]);
+    if (legacyCode) throw new HostError(legacyCode, 'no binary'); return { result: wav };
+  });
+  const player = t.mock.method(api.speech, 'playCallAudio', async bytes => { assert.deepEqual(bytes, wav); });
+  const device = t.mock.method(api.speech, 'speakViaOnDeviceNpu', async text => text === 'hi');
+  for (status of [404, 501, 503]) assert.equal(await api.previewVoiceSample('bot', 'hi', pref), true);
+  assert.equal(player.mock.callCount(), 3); legacyCode = 503; assert.equal(await api.previewVoiceSample('bot', 'hi', pref), true);
+  legacyCode = 403; assert.equal(await api.previewVoiceSample('bot', 'hi', pref), false);
+  for (status of [401, 403, 500]) assert.equal(await api.previewVoiceSample('bot', 'hi', pref), false);
+  assert.equal(device.mock.callCount(), 1); assert.equal(binary.mock.callCount(), 5); assert.equal(api.isVoicePreviewOrReplayActive(), false);
+});
+
+test('voice: realtime PCM waits for 46080 bytes, re-buffers after underrun, and drains short final audio without delay', async t => {
+  const { start, frame, audioCallbacks, sent } = voiceFixture(t); await start();
+  const enqueue = (length, byte) => frame('response.audio.delta', { delta: Buffer.alloc(length, byte).toString('base64') });
+  const render = length => { const output = new Uint8Array(length).fill(255); audioCallbacks.writeData(output.buffer); return output; };
+  enqueue(46078, 1); assert.deepEqual([...render(2)], [0, 0]); enqueue(2, 2);
+  const full = render(46080); assert.ok(full.subarray(0, -2).every(byte => byte === 1)); assert.deepEqual([...full.slice(-2)], [2, 2]);
+  enqueue(2, 3); assert.deepEqual([...render(4)], [0, 0, 0, 0]);
+  frame('response.audio.done', { item_id: 'short' }); assert.deepEqual([...render(4)], [3, 3, 0, 0]); render(2);
+  assert.deepEqual(sent.at(-1), { type: 'response.playback.done', item_id: 'short' });
+  enqueue(4, 4); assert.deepEqual([...render(4)], [0, 0, 0, 0]); frame('response.cancelled');
+  enqueue(2, 5); frame('response.audio.done', { item_id: 'new' }); assert.deepEqual([...render(4)], [5, 5, 0, 0]);
+});
 
 test('voice: starts a VoIP session on speaker, routes live RokCore toggles through all three layers, and deactivates on stop', async t => {
   const { call, start, routes } = voiceFixture(t);
@@ -812,16 +1023,23 @@ test('voice: fallback WAV renderer uses the current route before start and follo
 test('voice: a 502 after 听得到吗? streams the chat reply and drains only its cleaned TTS PCM through the call renderer', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const requests = [], speech = [], answer = '能。 ```js\nsecret\n``` 请看 [这里](https://host/docs)'; let polls = 0;
-  const fixture = voiceFixture(t, { async rpc(method, body) {
+  const fixture = voiceFixture(t, { async json(path, method, body) {
+    assert.deepEqual([path, method, body], ['/local/voice/session', 'POST',
+      { agentId: 'bot', audioProcessing: 'native-aec-v1', voice: { id: '', speed: 1.01 } }]);
+    return { clientSecret: 'a'.repeat(43), websocketUrl: 'wss://host/local/voice/realtime' };
+  }, async rpc(method, body) {
     requests.push([method, body]); if (method === 'sendPrompt') return {};
     if (body.limit === 12) return { entries: [{ seq: 10, entry: { role: 'assistant', text: 'old' } }] };
     const partial = ++polls === 1;
     return { entries: [{ seq: 12, entry: { role: 'assistant', text: partial ? '能。' : answer, streaming: partial } },
       { seq: 9, entry: { role: 'assistant', text: 'wrong' } }, { seq: 13, entry: { kind: 'reasoning', text: 'private' } },
       { seq: 14, entry: { role: 'user', text: 'wrong' } }] };
-  }, async raw(...args) { speech.push(args); return { result: testWav([16384, -32768, 4096]) }; } });
+  }, async raw(...args) { speech.push(args); return { result: testWav([16384, -32768, 4096]) }; } },
+  async agentId => { assert.equal(agentId, 'bot'); return { voiceId: '', speed: 1.01 }; });
   const { start, states, transcripts, levels, frame, user, failure, audioCallbacks, call } = fixture;
   assert.equal(await start(), true);
+  call.setLiveVoicePreference('bot', { voiceId: 'voice', speed: 1.5 });
+  call.setLiveVoicePreference('other', { voiceId: 'wrong', speed: 2 });
   audioCallbacks.readData(Int16Array.of(16384).buffer); assert.equal(levels.at(-1), 0.5);
   frame('input_audio_buffer.speech_stopped'); user('听得到吗?', 'one'); failure(); failure();
   await settleVoice(); assert.deepEqual(transcripts, [['user', '听得到吗?'], ['assistant', '能。']]);
@@ -829,7 +1047,7 @@ test('voice: a 502 after 听得到吗? streams the chat reply and drains only it
   assert.deepEqual(requests, [['getAgentTranscriptWindow', { id: 'bot', limit: 12 }], ['sendPrompt', {
     agentId: 'bot', clientNonce: 'voice_nonce', prompt: '听得到吗?', directAddressedAcceptance: true, attachmentPaths: [], attachmentNames: []
   }], ...Array(2).fill(['getAgentTranscriptWindow', { id: 'bot', limit: 16 }])]);
-  assert.deepEqual(speech, [['/local/audio/speech', 'POST', { text: '能。 请看 这里' }, 60000, '', true]]);
+  assert.deepEqual(speech, [['/local/audio/speech', 'POST', { text: '能。 请看 这里', voice: 'voice', speed: 1.5 }, 60000, '', true]]);
   assert.deepEqual(transcripts.at(-1), ['assistant', answer]); assert.equal(states.at(-1)[0], 'speaking');
   const output = new Int16Array(4); audioCallbacks.writeData(output.buffer);
   assert.deepEqual([...output], [16384, -32768, 4096, 0]); assert.equal(levels.at(-1), 1);
@@ -895,7 +1113,7 @@ for (const status of [503, 404]) test(`voice: ${status} session uses native 16 k
   await settleVoice(); assert.deepEqual(spoken, [['听得到。', { language: 'zh-CN', person: 13, online: 1 }]]);
   assert.equal(states.at(-1)[0], 'speaking'); t.mock.timers.tick(100); assert.ok(levels.at(-1) > 0);
   listener.onResult(firstId, { result: '等一下', isFinal: false }); assert.equal(stops, 1); assert.deepEqual(states.at(-1), ['listening', '']);
-  t.mock.timers.tick(899); assert.equal(rpc.filter(([name]) => name === 'sendPrompt').length, 1);
+  t.mock.timers.tick(549); await settleVoice(); assert.deepEqual(finished, []); assert.equal(rpc.filter(([name]) => name === 'sendPrompt').length, 1);
   t.mock.timers.tick(1); await settleVoice(); assert.deepEqual(finished, [firstId]);
   listener.onResult(firstId, { result: '等一下', isFinal: true }); listener.onComplete(firstId); t.mock.timers.tick(1);
   assert.equal(windows.length, 2); assert.deepEqual(rpc.filter(([name]) => name === 'sendPrompt').map(([, body]) => body.prompt), ['听得到吗?', '等一下']);
@@ -1333,7 +1551,7 @@ test('widget storage is shared once initialized, secure only before initializati
 });
 
 test('GET and PUT /local/model translate both UI aliases and emit only Host scenario keys', async () => {
-  const scenarioKeys = ['suggestions', 'summarization', 'memoryExtraction', 'autoReview', 'subagent', 'automation'];
+  const scenarioKeys = ['suggestions', 'summarization', 'memoryExtraction', 'autoReview', 'subagent', 'automation', 'proactive'];
   const routes = Object.fromEntries(scenarioKeys.map(key => [key, { profileId: key + '-model', effort: 'high' }]));
   const writes = [];
   const api = new ModelSuggestionApi({ async json(path, method = 'GET', body) {
@@ -1347,7 +1565,7 @@ test('GET and PUT /local/model translate both UI aliases and emit only Host scen
   const state = await api.getModelConfig();
   assert.deepEqual(state.scenarioRoutes, {
     suggestions: 'suggestions-model', compaction: 'summarization-model', memory: 'memoryExtraction-model',
-    autoReview: 'autoReview-model', subagent: 'subagent-model', automation: 'automation-model'
+    autoReview: 'autoReview-model', subagent: 'subagent-model', automation: 'automation-model', proactive: 'proactive-model'
   });
   assert.equal((await api.saveModelConfig(state, '')).ok, true);
   assert.deepEqual(writes[0], routes);
@@ -1401,6 +1619,308 @@ test('transcript windows distinguish the last page from a malformed response', (
 function frame(channel, payload, agentId = 'frame-agent') {
   return { channel, rawJson: JSON.stringify({ channel, payload }), agentId, id: '42', event: 'message' };
 }
+
+test('task services encode IDs, project overview and snapshot fields, and send only supplied mutation/nudge arguments', async () => {
+  const api = new RokCore(), calls = [], agentId = 'bot/一', path = '/local/tasks/bot%2F%E4%B8%80';
+  const progress = { summary: 'testing', phase: 'working', done: 2, total: 4, open: 2, blocked: 1, runningWorkers: 1 };
+  const task = { key: 'one', title: 'First', status: 'for_review', notes: 'Check', updatedAtMs: 123 };
+  const worker = { kind: 'turn', workId: 'w1', title: 'Verify', status: 'running', elapsedMs: 21, toolCallCount: 2, lastActivity: 'read', stalled: false };
+  const activity = { kind: 'tool', label: 'Read file', atMs: 121 };
+  const snapshot = { agentId, name: 'Name', isRunning: true, activeProgress: progress, tasks: [task], workers: [worker], activity: [activity] };
+  const overview = { agentId, name: 'Name', isRunning: true, isGroup: false, openTaskCount: 2, blockedTaskCount: 1, runningWorkerCount: 1, activeProgress: progress };
+  let reply = { items: [null, {}, { ...overview, extra: 1 }] };
+  api.http.json = async (...args) => { calls.push(args); return reply; };
+  assert.deepEqual(await api.getTasksOverview(), [overview]);
+  reply = { snapshot: { ...snapshot, tasks: [null, [], 'bad', { ...task, extra: 1 }], workers: [null, worker], activity: [activity, false] } };
+  assert.deepEqual(await api.getAgentTaskProgress(agentId), snapshot);
+  reply = snapshot;
+  assert.deepEqual(await api.mutateAgentTask(agentId, 'update', 'one', 'done', 'First', 'Checked'), snapshot);
+  reply = { snapshot };
+  assert.deepEqual(await api.nudgeAgentTask(agentId, 'worker', 'w1'), snapshot);
+  reply = { ok: true, snapshot: null };
+  assert.equal(await api.getAgentTaskProgress(agentId), null);
+  reply = { ok: true };
+  assert.equal(await api.mutateAgentTask(agentId, 'clear', '', '', ''), null);
+  assert.equal(await api.nudgeAgentTask(agentId, 'continue'), null);
+  assert.deepEqual(calls, [
+    ['/local/tasks/overview', 'GET'], [path, 'GET'],
+    [path + '/mutate', 'POST', { op: 'update', key: 'one', status: 'done', title: 'First', notes: 'Checked' }],
+    [path + '/nudge', 'POST', { kind: 'worker', workId: 'w1' }, 90000], [path, 'GET'],
+    [path + '/mutate', 'POST', { op: 'clear' }], [path + '/nudge', 'POST', { kind: 'continue' }, 90000]
+  ]);
+});
+
+test('task-progress SSE accepts channel or event, full snapshots, inline fields and invalidations without snapshots', () => {
+  const api = new RokCore();
+  const snapshot = { agentId: 'bot', tasks: [{ key: 'one' }], workers: [{}], activity: [{}] };
+  const expected = { agentId: 'bot', name: 'bot', isRunning: false, activeProgress: null,
+    tasks: [{ key: 'one', title: '', status: 'queued', notes: '', updatedAtMs: 0 }],
+    workers: [{ kind: 'subagent', workId: '', title: '', status: 'running', elapsedMs: 0, toolCallCount: 0, lastActivity: '', stalled: false }],
+    activity: [{ kind: 'activity', label: '', atMs: 0 }] };
+  for (const wire of [frame('task-progress', { snapshot }),
+    { ...frame('other', { snapshot }), channel: 'task-progress' },
+    { ...frame('other', snapshot), event: 'task-progress' },
+    frame('other', { channel: 'task-progress', snapshot }),
+    frame('other', { channel: 'task-progress', payload: { snapshot } }),
+    { ...frame('', {}), event: 'task-progress', rawJson: JSON.stringify(snapshot) },
+    { ...frame('', {}), channel: '', parsed: ArkTSUtils.ASON.parse(JSON.stringify({ channel: 'task-progress', payload: { snapshot } })) }]) {
+    const delta = api.parseRealtimeFrame(wire);
+    assert.equal(delta.kind, 'task_progress_updated'); assert.equal(delta.agentId, 'bot');
+    assert.deepEqual(delta.taskSnapshot, expected);
+  }
+  const inline = api.parseRealtimeFrame(frame('task-progress', { tasks: [], activeProgress: { total: 4 } }, 'fallback'));
+  assert.equal(inline.agentId, 'fallback'); assert.equal(inline.taskSnapshot.agentId, 'fallback'); assert.equal(inline.taskSnapshot.activeProgress.total, 4);
+  const notice = api.parseRealtimeFrame({ ...frame('', {}, 'subject'), event: 'task-progress', rawJson: '' });
+  assert.equal(notice.kind, 'task_progress_updated'); assert.equal(notice.agentId, 'subject'); assert.equal(notice.taskSnapshot, undefined);
+  for (const payload of [{ agentId: 'notice' }, { agentId: 'notice', snapshot: null }]) {
+    const delta = api.parseRealtimeFrame(frame('task-progress', payload));
+    assert.equal(delta.kind, 'task_progress_updated'); assert.equal(delta.agentId, 'notice'); assert.equal(delta.taskSnapshot, undefined);
+  }
+});
+
+test('current task freshness uses strict 6h/24h boundaries and never revives terminal or day-old tasks', () => {
+  const hour = 3600_000, now = hour * 100;
+  const step = (status, age, key) => ({ key, title: key, status, notes: '', updatedAtMs: now - age });
+  const tasks = [step('in_progress', 6 * hour + 1, 'stopped'), step('queued', 24 * hour, 'day'), step('in_progress', 6 * hour, 'six'),
+    step('queued', 24 * hour + 1, 'old'), step('done', 0, 'done'), step('canceled', 0, 'canceled'), step('for_review', 1, 'review')];
+  const snapshot = { tasks, workers: [], isRunning: false };
+  const originalOrder = tasks.map(task => task.key);
+  const keys = overrides => har.filterCurrentAgentTasks({ ...snapshot, ...overrides }, now).map(task => task.key);
+  assert.deepEqual(har.filterCurrentAgentTasks(null, now), []);
+  assert.deepEqual(keys({ workers: [{ status: 'done' }] }), ['review', 'six', 'day']);
+  for (const overrides of [{ isRunning: true }, { workers: [{ status: 'running' }] }]) {
+    assert.deepEqual(keys(overrides), ['review', 'six', 'stopped', 'day']);
+  }
+  assert.deepEqual(tasks.map(task => task.key), originalOrder);
+});
+
+test('task capsule uses fresh counters only, prefers in-progress titles, and distinguishes running from idle or stale snapshots', () => {
+  const now = 100 * 3600_000;
+  const empty = { visible: false, ratioText: '', headline: '', phase: '', openCount: 0, doneCount: 0, totalCount: 0,
+    blockedCount: 0, runningWorkerCount: 0 };
+  const progress = { summary: 'Validating', done: 2, total: 4, open: 2, blocked: 1, phase: 'working', runningWorkers: 1 };
+  const base = { agentId: 'bot', name: '', isRunning: false, tasks: [], workers: [], activeProgress: null, activity: [] };
+  const summary = delta => har.computeTaskCapsuleSummary({ ...base, ...delta }, now);
+  const stale = { status: 'in_progress', title: 'Old', updatedAtMs: now - 6 * 3600_000 - 1 };
+  assert.deepEqual(har.computeTaskCapsuleSummary(null, now), empty);
+  assert.deepEqual(summary({ isRunning: true }), empty);
+  assert.deepEqual(summary({ activeProgress: progress }), empty);
+  assert.deepEqual(summary({ activeProgress: progress, tasks: [stale, { status: 'done' }, { status: 'canceled' }] }), empty);
+  assert.deepEqual(summary({ isRunning: true, activeProgress: progress }), { visible: true, ratioText: '2/4', headline: 'Validating',
+    phase: 'working', openCount: 2, doneCount: 2, totalCount: 4, blockedCount: 1, runningWorkerCount: 1 });
+  assert.equal(summary({ isRunning: true, activeProgress: { ...progress, summary: '' } }).visible, true);
+  const labelOnly = summary({ isRunning: true, activeProgress: { ...progress, total: 0 } });
+  assert.equal(labelOnly.visible, true); assert.equal(labelOnly.ratioText, '');
+  const tasks = [{ status: 'for_review', title: 'Review', updatedAtMs: now }, { status: 'in_progress', title: 'Check', updatedAtMs: now - 1 }];
+  assert.equal(summary({ tasks, activeProgress: progress }).headline, 'Validating');
+  assert.deepEqual(summary({ tasks: [...tasks, stale], activeProgress: progress }), { ...empty, visible: true, headline: 'Check',
+    ratioText: '0/2', openCount: 2, totalCount: 2, blockedCount: 1 });
+  assert.equal(summary({ tasks: tasks.slice(0, 1) }).headline, 'Review');
+  assert.deepEqual(summary({ workers: [{ status: 'running' }, { status: 'done' }] }), { ...empty, visible: true, runningWorkerCount: 1 });
+});
+
+test('task progress humanizer strips raw tool names and markdown, filters turn/bookkeeping items, and humanizes capsule headlines', () => {
+  assert.equal(har.humanizeTaskActivity('mcpToolCall', true), '调用外部工具');
+  assert.equal(har.humanizeTaskActivity('mcpToolCall', false), 'Calling external tool');
+  assert.equal(har.humanizeTaskActivity('sendMessageToolCall', true), '发送消息回复');
+  assert.equal(har.humanizeTaskActivity('computerUseToolCall', true), '操作浏览器/桌面');
+  assert.equal(har.humanizeTaskActivity('customWidgetToolCall', true), '调用外部工具');
+  assert.equal(har.humanizeTaskActivity('[running] 执行工具: shell: git status (shell)', true), '执行 Git 操作');
+  assert.equal(har.humanizeTaskActivity('Background command: docker compose up -d', true), '操作 Docker 容器');
+  assert.equal(har.humanizeTaskActivity('shell: node --test tests/*.test.mjs', false), 'Running tests');
+  assert.equal(har.humanizeTaskActivity('mcp__github__list_issues', true), '调用工具: list_issues');
+
+  assert.equal(
+    har.stripInlineMarkdown('### 检查 **关键配置** 与 `my_snake_case` [文档](https://rokbot.dev)'),
+    '检查 关键配置 与 my_snake_case 文档'
+  );
+  assert.equal(har.isBookkeepingActivity('create_tracked_tasks: add steps'), true);
+  assert.equal(har.isBookkeepingActivity('任务清单已更新'), true);
+  assert.equal(har.isBookkeepingActivity('sendMessageToolCall'), true);
+  assert.equal(har.isBookkeepingActivity('send_message'), true);
+  assert.equal(har.isBookkeepingActivity('reply_user'), true);
+  assert.equal(har.isBookkeepingActivity('发送消息回复'), true);
+  assert.equal(har.isBookkeepingActivity('Sending message'), true);
+  assert.equal(har.isBookkeepingActivity('Checking deployment logs'), false);
+
+  const workers = [
+    { kind: 'turn', workId: 'w0', title: 'turn', status: 'running', elapsedMs: 1000, toolCallCount: 1, lastActivity: '', stalled: false },
+    { kind: 'shell', workId: 'w1', title: 'Background command', status: 'running', elapsedMs: 4000, toolCallCount: 3, lastActivity: 'shell: scp a b', stalled: false },
+    { kind: 'subagent', workId: 'w2', title: 'Inspect **logs**', status: 'running', elapsedMs: 5000, toolCallCount: 2, lastActivity: 'mcpToolCall', stalled: false }
+  ];
+  const visible = har.filterVisibleTaskWorkers(workers);
+  assert.deepEqual(visible.map(w => w.workId), ['w1', 'w2']);
+  assert.equal(har.humanizeWorkerKind('shell', true), '后台命令');
+  assert.equal(har.humanizeWorkerKind('subagent', false), 'Subagent');
+  assert.equal(har.humanizeWorkerTitle(visible[0], true), '传输同步文件');
+  assert.equal(har.humanizeWorkerTitle(visible[1], true), 'Inspect logs');
+
+  // Tool calls belong in the Thinking Bubble, NOT in Task Progress activities or Task Capsule
+  assert.equal(har.isToolCallLabel('mcpToolCall'), true);
+  assert.equal(har.isToolCallLabel('shell: git status'), true);
+  assert.equal(har.isToolCallLabel('调用外部工具'), true);
+  assert.equal(har.isToolCallLabel('更新 **部署脚本**'), false);
+  assert.equal(har.isToolCallActivity({ kind: 'tool', label: '更新 **部署脚本**', atMs: 4 }), true);
+  assert.equal(har.isToolCallActivity({ kind: 'milestone', label: '更新 **部署脚本**', atMs: 4 }), false);
+  assert.equal(har.stripToolCallSummarySuffix('补充检索第二批赛事 · web_search', true), '补充检索第二批赛事');
+  assert.equal(har.stripToolCallSummarySuffix('mcpToolCall', true), '');
+
+  const rawActivities = [
+    { kind: 'tool', label: 'create_tracked_tasks', atMs: 1 },
+    { kind: 'tool', label: 'sendMessageToolCall', atMs: 1.5 },
+    { kind: 'tool', label: 'mcpToolCall', atMs: 2 },
+    { kind: 'tool', label: 'shell: git status', atMs: 3 },
+    { kind: 'milestone', label: '更新 **部署脚本**', atMs: 4 }
+  ];
+  const activities = har.formatDisplayTaskActivities(rawActivities, true, 12);
+  assert.deepEqual(activities.map(a => a.label), ['更新 部署脚本']);
+  assert.deepEqual(har.extractToolActivityLabels(rawActivities, true, 8), ['调用外部工具', '执行 Git 操作']);
+
+  const toolOnlyCapsule = har.computeTaskCapsuleSummary({
+    agentId: 'bot',
+    name: 'Bot',
+    isRunning: true,
+    tasks: [],
+    workers: [workers[0]],
+    activeProgress: { summary: 'mcpToolCall', phase: 'working', done: 0, total: 0, open: 0, blocked: 0, runningWorkers: 0 },
+    activity: []
+  }, 1000, true);
+  assert.equal(toolOnlyCapsule.visible, false);
+  assert.equal(toolOnlyCapsule.runningWorkerCount, 0);
+
+  const hostApi = attachmentApi({});
+  const parsedPlanDelta = hostApi.parseRealtimeFrame(frame('task-progress', {
+    snapshot: {
+      agentId: 'bot',
+      name: '赛事',
+      isRunning: true,
+      tasks: [{ key: 'T-2', title: '校验链接', status: 'in_progress', updatedAtMs: 2000 }],
+      planTasks: [
+        { key: 'T-1', title: '检索赛事', status: 'done', updatedAtMs: 1000 },
+        { key: 'T-2', title: '校验链接', status: 'in_progress', updatedAtMs: 2000 },
+        { key: 'T-3', title: '发给用户', status: 'queued', updatedAtMs: 2000 }
+      ]
+    }
+  }, 'bot'));
+  assert.deepEqual(parsedPlanDelta.taskSnapshot.planTasks.map(s => [s.title, s.status]), [
+    ['检索赛事', 'done'],
+    ['校验链接', 'in_progress'],
+    ['发给用户', 'queued']
+  ]);
+
+  // Live transcript tool-call update routes straight to agent_activity for Thinking Bubble
+  const toolDelta = hostApi.parseRealtimeFrame(frame('transcript', {
+    type: 'tool',
+    update: { type: 'tool_start', toolName: 'web_search', args: { query: 'hackathon 2026' } }
+  }, 'bot'));
+  assert.equal(toolDelta.kind, 'agent_activity');
+  assert.equal(toolDelta.isRunning, true);
+  assert.ok(toolDelta.activityLabel.length > 0);
+});
+
+test('proactive settings preserve full wire configuration and refresh incomplete PUT responses across quiet modes', async () => {
+  const api = new RokCore(), path = '/local/proactive/settings', calls = [];
+  const persona = { archetype: 'coach', labelZh: '教练', labelEn: 'Coach', toneZh: '轻松', toneEn: 'Relaxed' };
+  const state = { dailySentCount: 2, unansweredCount: 1, inQuietHours: true, backedOff: true };
+  const bots = [{ agentId: 'one', name: 'One', persona, state, effective: { maxDaily: 8 } }, { agentId: 'two', effective: { maxDaily: 4 } }];
+  let settings = { version: 1, extra: { keep: true }, defaults: { mode: 'task_only', quietHours: { timeZone: 'UTC' }, future: 5 },
+    bots: { one: { maxDaily: 8, quietHours: { enabled: false, start: '23:00', end: '06:00' } }, two: { mode: 'off' } } };
+  const original = structuredClone(settings);
+  let putBots = bots.map(({ effective, ...rest }) => rest);
+  api.http.json = async (url, method, body) => {
+    assert.equal(url, path); calls.push(method);
+    if (method === 'GET') return { settings, bots };
+    assert.equal(method, 'PUT'); settings = structuredClone(body); return { settings, bots: putBots };
+  };
+  let bundle = await api.getProactiveSettings();
+  assert.deepEqual(JSON.parse(bundle.rawSettingsJson), original);
+  assert.deepEqual(bundle.defaults, { enabled: true, mode: 'task_only', personaAdapt: true, quietEnabled: true, quietStart: '22:30', quietEnd: '08:00',
+    maxDailyPerBot: 3, minIntervalMinutes: 60, checkInIntervalMinutes: 120, milestoneReportMinutes: 5, backoffAfterUnanswered: 2 });
+  assert.deepEqual(bundle.bots[0], { agentId: 'one', name: 'One', mode: 'inherit', styleOverride: 'auto', customHint: '', quietMode: 'off',
+    quietStart: '23:00', quietEnd: '06:00', persona, maxDaily: 8, ...state });
+  assert.equal(bundle.bots[1].quietMode, 'inherit'); assert.equal(bundle.bots[1].persona.archetype, 'executive');
+  const updated = { enabled: false, mode: 'off', personaAdapt: false, quietEnabled: false, quietStart: '20:00', quietEnd: '09:00',
+    maxDailyPerBot: 4, minIntervalMinutes: 25, checkInIntervalMinutes: 75, milestoneReportMinutes: 10, backoffAfterUnanswered: 3 };
+  const saved = await api.saveProactiveDefaults(bundle, updated);
+  assert.deepEqual(JSON.parse(bundle.rawSettingsJson), original);
+  assert.deepEqual(calls.splice(0), ['GET', 'PUT', 'GET']);
+  assert.deepEqual(saved.defaults, updated); assert.deepEqual(saved.bots.map(bot => bot.maxDaily), [8, 4]);
+  const { quietEnabled, quietStart, quietEnd, ...scalarDefaults } = updated;
+  const expectedDefaults = { ...scalarDefaults, future: 5, quietHours: { enabled: quietEnabled, start: quietStart, end: quietEnd, timeZone: 'UTC' } };
+  assert.deepEqual(settings, { ...original, defaults: expectedDefaults });
+  bundle = saved;
+  for (const quietMode of ['inherit', 'custom', 'off']) {
+    putBots = quietMode === 'inherit' ? [] : bots;
+    const rule = { mode: 'full', styleOverride: 'concise', customHint: 'Keep it short', quietMode, quietStart: '22:00', quietEnd: '07:00' };
+    bundle = await api.saveBotProactiveRule(bundle, 'one', rule);
+    const expectedRule = { maxDaily: 8, mode: rule.mode, styleOverride: rule.styleOverride, customHint: rule.customHint };
+    if (quietMode !== 'inherit') expectedRule.quietHours = { enabled: quietMode !== 'off', start: rule.quietStart, end: rule.quietEnd };
+    assert.deepEqual(settings, { ...original, defaults: expectedDefaults, bots: { one: expectedRule, two: original.bots.two } });
+    assert.deepEqual(JSON.parse(bundle.rawSettingsJson), settings);
+    assert.equal(bundle.bots.length, 2); assert.equal(bundle.bots[0].quietMode, quietMode);
+    assert.equal(bundle.bots[0].quietStart, quietMode === 'inherit' ? updated.quietStart : rule.quietStart);
+    assert.deepEqual(calls.splice(0), quietMode === 'inherit' ? ['PUT', 'GET'] : ['PUT']);
+  }
+});
+
+test('proactive history and manual triggers use encoded paths, optional hints, long timeouts, and preview fallbacks', async () => {
+  const api = new RokCore(), calls = [], agentId = 'dev/甲', encoded = 'dev%2F%E7%94%B2';
+  const item = { agentId, botName: 'Dev', trigger: 'milestone', archetype: 'researcher', decision: 'sent', preview: 'Done', manualTest: true, atMs: 1234 };
+  let reply = { items: [null, { ...item, extra: 1 }] };
+  api.http.json = async (...args) => { calls.push(args); return reply; };
+  assert.deepEqual(await api.getProactiveHistory(agentId, 25), [item]);
+  reply = {};
+  assert.deepEqual(await api.getProactiveHistory('  ', 3), []);
+  assert.deepEqual(calls.splice(0), [['/local/proactive/history?limit=25&agentId=' + encoded, 'GET'], ['/local/proactive/history?limit=3', 'GET']]);
+  for (const [response, hint, preview] of [
+    [{ ok: true, decision: 'sent', preview: 'primary', message: 'secondary', reply: 'last' }, 'Review tasks', 'primary'],
+    [{ ok: true, decision: 'sent', message: 'secondary', reply: 'last' }, undefined, 'secondary'],
+    [{ ok: true, decision: 'sent', preview: '', reply: 'last' }, '', 'last'],
+    [{ ok: false, decision: 'unavailable', error: 'No runner' }, undefined, '']
+  ]) {
+    reply = response;
+    assert.deepEqual(await api.triggerProactiveTest(agentId, hint), { ok: reply.ok, decision: reply.decision, preview, error: reply.error || '' });
+    assert.deepEqual(calls.splice(0), [['/local/proactive/' + encoded + '/trigger', 'POST', hint ? { hint, promptHint: hint } : {}, 90000]]);
+  }
+});
+
+test('task capsule preference defaults on, persists false, and survives legacy saves that omit the field', async () => {
+  const storage = new SecureStorage(); let saved = '{"language":"zh"}';
+  storage.read = async key => { assert.equal(key, 'appSettings'); return saved; };
+  storage.write = async (key, json) => { assert.equal(key, 'appSettings'); saved = json; };
+  const legacy = { language: 'zh' };
+  assert.equal((await storage.loadAppSettings()).showTaskProgressCapsule, true);
+  await storage.saveAppSettings(legacy);
+  assert.equal(JSON.parse(saved).showTaskProgressCapsule, true);
+  await storage.saveAppSettings({ ...legacy, showTaskProgressCapsule: false });
+  assert.equal(JSON.parse(saved).showTaskProgressCapsule, false);
+  await storage.saveAppSettings(legacy);
+  assert.equal((await storage.loadAppSettings()).showTaskProgressCapsule, false);
+  await storage.saveAppSettings({ ...legacy, showTaskProgressCapsule: true });
+  assert.equal((await storage.loadAppSettings()).showTaskProgressCapsule, true);
+});
+
+test('settings deep links route catalog and legacy aliases across app and local schemes but reject non-settings URLs', () => {
+  const groups = {
+    usage: 'usage usage-and-billing usage-breakdown grok-bot-usage personal-usage plan manage-plan my-plan usage-limits additional-usage usage-resets on-demand billing cancel-trial unified-plan',
+    models: 'model models', suggestions: 'input-suggestions suggestions', proactive: 'proactive-interaction proactive', tasks: 'tasks task-progress',
+    migrate: 'migrate data-sharing import-memory', updater: 'updates update-status rokbot-updates grok-bot-updates update-channel automatic-updates',
+    about: 'about rokbot-about', avatarStyle: 'avatar-style',
+    computers: 'computer computers remote-desktop your-computer manage-devices computer-use bot-computer update-computer reset-computer local-execution egress',
+    connectors: 'connected-apps connectors', vault: 'auto-review auto-review-rules permissions vault', push: 'notifications notification-sound-enabled notification-sound',
+    diagnostics: 'network-debugger diagnostics', profile: 'account profile',
+    connection: 'general connection appearance theme accent list-arrangement language timezone voice spell-check microphone hardware-acceleration'
+  };
+  for (const [route, names] of Object.entries(groups)) for (const name of names.split(' ')) {
+    for (const scheme of ['grokbot', 'ROKBOT', 'sand']) assert.equal(har.parseRokSettingsDeepLink(`${scheme}://ApP/v1/settings?x=1&id=${name}#fragment`), route, name);
+    for (const scheme of ['grokbot-local', 'ROKBOT-LOCAL']) assert.equal(har.parseRokSettingsDeepLink(`${scheme}://SETTINGS/${name}#fragment`), route, name);
+  }
+  assert.equal(har.parseRokSettingsDeepLink('rokbot://app/v1/settings?id=Task%2DProgress'), 'tasks');
+  for (const url of ['', 'tasks', 'https://app/v1/settings?id=tasks', 'sand-local://settings/tasks', 'sand://other/v1/settings?id=tasks',
+    'rokbot://app@evil/v1/settings?id=tasks', 'rokbot://app/v1/SETTINGS?id=tasks', 'grokbot-local://other/tasks', 'grokbot-local://settings/',
+    'rokbot://app/v1/settings?next=id=tasks', 'rokbot://app/v1/settings#?id=tasks', 'rokbot://app/v1/settings?id=', 'rokbot://app/v1/settings?id=%E0',
+    'rokbot-local://settings/not-in-catalog', 'rokbot-local://settings/tasks/extra']) assert.equal(har.parseRokSettingsDeepLink(url), '', url);
+});
 
 test('realtime transcript snapshots and mutations normalize rows, agent IDs, and current-origin canvas URLs', () => {
   let origin = 'https://first-host';
@@ -1575,6 +2095,7 @@ test('forever-box frames report and clear handoff state without creating a viewe
     handoff: { requestId: 'r1', instruction: 'Sign in' } }));
   assert.equal(live.kind, 'forever_box_updated'); assert.equal(live.agentId, 'bot');
   assert.deepEqual(live.boxStatus, { available: true, running: true, state: 'running', error: '', slot: 'desktop', mode: 'box', boxId: '', boxName: '', boxKind: '',
+    isCooling: false, retryAfterSeconds: 0, retryAt: '',
     vncUrl, localViewerUrl: '', handoffRequestId: 'r1', handoffInstruction: 'Sign in' });
   const cleared = api.parseRealtimeFrame(frame('forever-box', { id: 'other', handoff: null }));
   assert.deepEqual([cleared.agentId, cleared.boxStatus.handoffRequestId, cleared.boxStatus.handoffInstruction], ['other', '', '']);
@@ -1825,6 +2346,7 @@ test('VNC disables encryption only on the loopback viewer and preserves status i
     return 'http://127.0.0.1:4321';
   });
   assert.deepEqual(await api.getForeverBoxViewer('bot', false), { available: true, running: true, slot: 'fork', vncUrl,
+    isCooling: false, retryAfterSeconds: 0, retryAt: '',
     handoffRequestId: '', handoffInstruction: '', mode: 'box', boxId: '', boxName: '', boxKind: '',
     localViewerUrl: 'http://127.0.0.1:4321/vnc/fork/abc/vnc.html?encrypt=0&keep=encrypt=1&encrypt=0#view?encrypt=1', state: 'running', error: '' });
   unavailable = true; status.state = 'starting';
@@ -3299,4 +3821,597 @@ test('per-Bot automations CRUD, toggle, runNow fallback, webhook credentials, us
     ['setGroupMembers', { id: 'group-1', memberAgentIds: ['bot-a', 'bot-b'] }],
     ['startFreshConversation', { id: 'group-1' }]
   ]);
+});
+
+test('refreshExtensionState evicts cross-process preference cache and downloadChunks preserves Office filename extension when Host chunk name is extensionless', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'rok-ext-refresh-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const context = { filesDir: directory, cacheDir: directory, getApplicationContext() { return this; } };
+  const api = new RokCore();
+  let currentStyle = 'chassis';
+  let evictedCount = 0;
+  const prevRemoveSync = preferences.removePreferencesFromCacheSync;
+  const prevGetPref = preferences.getPreferences;
+  t.after(() => {
+    preferences.removePreferencesFromCacheSync = prevRemoveSync;
+    preferences.getPreferences = prevGetPref;
+  });
+  preferences.removePreferencesFromCacheSync = (_ctx, name) => {
+    if (name === 'rokbot_native_v1') evictedCount += 1;
+  };
+  preferences.getPreferences = async () => ({
+    async get(key, fallback) {
+      if (key === 'appSettings') return JSON.stringify({ avatarStyle: currentStyle, themeMode: 'dark', language: 'zh' });
+      if (key === 'clientDeviceId') return 'harmony-test-device';
+      return fallback;
+    },
+    async put() {},
+    async delete() {},
+    async flush() {}
+  });
+  t.mock.method(api.secure, 'init', async () => { api.secure.pref = await preferences.getPreferences(); });
+  t.mock.method(api.secure, 'loadConnection', async () => ({ serverUrl: 'http://127.0.0.1:18080', token: 'tok-1', deviceId: 'dev-1' }));
+
+  await api.initExtension(context);
+  assert.equal((await api.loadAppSettings()).avatarStyle, 'chassis');
+  currentStyle = 'visor';
+  await api.refreshExtensionState(context);
+  assert.ok(evictedCount >= 1);
+  assert.equal((await api.loadAppSettings()).avatarStyle, 'visor');
+
+  // Extensionless managed chunk resolvedName must not strip .docx extension from caller file name
+  const dlApi = attachmentApi({
+    async rpc(method) {
+      assert.equal(method, 'readAttachmentChunk');
+      return {
+        totalSize: 4,
+        bytesBase64: Buffer.from([0x50, 0x4B, 0x03, 0x04]).toString('base64'),
+        resolvedName: '9f8e7d6c5b4a',
+        mime: ''
+      };
+    }
+  });
+  dlApi.configurePaths(directory, dlApi.mediaCacheDir);
+  dlApi.workspace.configurePaths(directory, directory);
+  const stagedDocx = await dlApi.downloadMessageAttachmentToTemp('agent-1', {
+    name: 'DYE 系列设定集.docx',
+    path: '/data/runtime/host-data/agents/a1111111-1111-1111-1111-111111111111/attachments/9f8e7d6c5b4a',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    sizeBytes: 4,
+    url: '',
+    localUri: ''
+  });
+  t.after(() => rmSync(stagedDocx, { force: true }));
+  assert.ok(stagedDocx.endsWith('.docx'), `Expected staged file to keep .docx extension, got ${stagedDocx}`);
+});
+
+function vaultRecord(deviceId, origin = 'https://paired.example') {
+  return { serverUrl: origin, displayServer: origin, token: 'secret-token-' + deviceId, deviceId, clientDeviceId: 'install',
+    tailcat: false, tailcatPort: 0, tailcatTarget: '', allowInsecure: false };
+}
+
+function memoryVault(storage) {
+  const disk = new Map();
+  storage.read = async key => disk.get(key) ?? '';
+  storage.write = async (key, value) => { if (value) disk.set(key, value); else disk.delete(key); };
+  return disk;
+}
+
+test('vault identities are stable across routes and credential rotation; index is bounded, ordered and secret-free', () => {
+  const { deriveAccountId, upsertAccountItem, markActiveAccount, removeAccountItem } = har;
+  const first = vaultRecord('devA'), second = vaultRecord('devB');
+  const firstId = deriveAccountId(first), secondId = deriveAccountId(second);
+  assert.match(firstId, /^acct_[a-f0-9]{8}$/); assert.notEqual(firstId, secondId);
+  assert.equal(deriveAccountId({ ...first, token: 'rotated', serverUrl: 'http://127.0.0.1:8000' }), firstId);
+  assert.equal(deriveAccountId({ ...first, displayServer: '', publicServerUrl: first.displayServer, serverUrl: 'different' }), firstId);
+  assert.equal(deriveAccountId({ ...first, deviceId: '', token: '123456789012aa' }), deriveAccountId({ ...first, deviceId: '', token: '123456789012bb' }));
+  assert.notEqual(deriveAccountId({ ...first, deviceId: '', token: 'a' }), deriveAccountId({ ...first, deviceId: '', token: 'b' }));
+  assert.equal(deriveAccountId({ ...first, token: '' }), '');
+  let index = upsertAccountItem([], first, 10);
+  index[0].hostName = 'Home'; index = upsertAccountItem(index, second, 20);
+  assert.deepEqual(index.map(item => item.accountId), [secondId, firstId]);
+  index = upsertAccountItem(index, first, 20);
+  assert.deepEqual(markActiveAccount(index, firstId).map(item => [item.accountId, item.isActive]), [[firstId, true], [secondId, false]]);
+  assert.deepEqual(index.map(item => item.isActive), [false, false]); assert.equal(index[0].hostName, 'Home');
+  assert.deepEqual(removeAccountItem(index, firstId).map(item => item.accountId), [secondId]);
+  for (let number = 0; number < 20; number++) index = upsertAccountItem(index, vaultRecord('extra' + number), 30 + number);
+  assert.equal(index.length, 16); assert.deepEqual(index.map(item => item.lastActiveAtMs), Array.from({ length: 16 }, (_, idx) => 49 - idx));
+  assert.doesNotMatch(JSON.stringify(index), /secret-token/);
+});
+
+test('legacy pairing is backfilled once; vault evictions delete credentials and sidebar caches', async () => {
+  const secure = new SecureStorage(), disk = memoryVault(secure);
+  const legacy = vaultRecord('legacy'), id = har.deriveAccountId(legacy);
+  disk.set('connection', JSON.stringify(legacy)); await secure.loadConnection();
+  assert.equal(JSON.parse(disk.get('acct_rec_' + id)).token, legacy.token);
+  const index = disk.get('saved_accounts_v1'); await secure.loadConnection(); assert.equal(disk.get('saved_accounts_v1'), index);
+  disk.set('sidebar_sections_' + id, '[]');
+  await Promise.all(Array.from({ length: 16 }, (_, number) => secure.saveConnection(vaultRecord(String(number)))));
+  assert.equal((await secure.listSavedAccounts('')).length, 16);
+  assert.equal(disk.has('acct_rec_' + id), false); assert.equal(disk.has('sidebar_sections_' + id), false);
+});
+
+test('account lifecycle preserves other credentials, scopes offline sidebar data, and revokes only the requested account', async t => {
+  const api = new RokCore(), disk = memoryVault(api.secure), a = vaultRecord('a'), b = vaultRecord('b');
+  const aId = har.deriveAccountId(a), bId = har.deriveAccountId(b);
+  t.mock.method(api.session.tunnel, 'stop', () => {});
+  let offline = false;
+  const sections = [{ id: 's', name: 'Mine', collapsed: true, agentIds: ['private-bot'] }];
+  const rpc = t.mock.method(api.http, 'rpc', async method => {
+    if (offline) throw Error('offline'); return method === 'getHostSettings' ? { sidebarSections: sections } : {};
+  });
+  t.mock.method(api.http, 'json', async path => path === '/local/profile' ? { displayName: 'Alice' } :
+    { hostName: 'Home', userId: 'u1', role: 'member', permissions: { maxBots: 3 }, modelPolicy: { allowedProfileIds: ['m'] }, reload: { status: 'applied' } });
+  await api.saveConnection(a); const scopeA = api.local.scope;
+  const status = await api.getLocalStatus(); await api.getUserProfile();
+  assert.equal(status.permissions.maxBots, 3); assert.deepEqual(status.modelPolicy.allowedProfileIds, ['m']); assert.equal(status.reload.status, 'applied');
+  assert.deepEqual(await api.getSidebarSections(), sections); assert.equal(await api.saveSidebarSections(sections), true);
+  assert.deepEqual(rpc.mock.calls[1].arguments, ['setHostSettings', { sidebarSections: sections }]);
+  await api.prepareAddNewAccount(); assert.equal((await api.loadConnection()).token, '');
+  assert.deepEqual((await api.listSavedAccounts()).map(item => [item.accountId, item.hostName, item.userName, item.userId, item.role, item.isActive]),
+    [[aId, 'Home', 'Alice', 'u1', 'member', false]]);
+  await api.saveConnection(b); assert.notEqual(api.local.scope, scopeA);
+  offline = true; assert.deepEqual(await api.getSidebarSections(), []); assert.equal(await api.saveSidebarSections([]), false);
+  assert.equal((await api.switchSavedAccount(aId)).token, a.token); assert.equal(api.local.scope, scopeA);
+  assert.deepEqual(await api.getSidebarSections(), sections);
+  assert.deepEqual((await api.listSavedAccounts()).map(item => [item.accountId, item.isActive]), [[aId, true], [bId, false]]);
+  assert.equal(await api.switchSavedAccount('acct_00000000'), null);
+  const revocations = [];
+  t.mock.method(HostHttp.prototype, 'json', async function(path, method, body, timeout) {
+    revocations.push([await this.endpoint(), path, method, timeout]); throw Error('unreachable');
+  });
+  await api.switchSavedAccount(bId);
+  assert.equal(await api.removeSavedAccount(aId, true), true); assert.equal(api.session.record.token, b.token);
+  assert.deepEqual(revocations, [[{ origin: a.serverUrl, token: a.token, insecure: false }, '/local/device/revoke', 'POST', 6000]]);
+  assert.equal(disk.has('acct_rec_' + aId), false); assert.equal(disk.has('sidebar_sections_' + aId), false);
+  await api.saveConnection(a); assert.equal(await api.removeSavedAccount(aId, false), true);
+  assert.equal(api.session.record.token, b.token); assert.equal((await api.loadConnection()).token, b.token);
+  await api.saveConnection(a); await api.disconnectAndRevoke(false);
+  assert.equal((await api.loadConnection()).token, ''); assert.equal(disk.has('acct_rec_' + aId), false);
+  assert.deepEqual((await api.listSavedAccounts()).map(item => [item.accountId, item.isActive]), [[bId, false]]);
+  await api.switchSavedAccount(bId); await api.removeSavedAccount(bId, false);
+  assert.deepEqual(await api.listSavedAccounts(), []); assert.equal(api.session.record.token, ''); assert.equal(api.session.record.clientDeviceId, 'install');
+});
+
+test('late sidebar and profile replies cannot populate a different member’s cache or vault metadata', async t => {
+  const api = new RokCore(), disk = memoryVault(api.secure);
+  t.mock.method(api.session.tunnel, 'stop', () => {});
+  await api.saveConnection(vaultRecord('firstMember'));
+  const sidebarReply = Promise.withResolvers(), profileReply = Promise.withResolvers();
+  t.mock.method(api.http, 'rpc', () => sidebarReply.promise);
+  t.mock.method(api.http, 'json', () => profileReply.promise);
+  const sidebar = api.getSidebarSections(), profile = api.getUserProfile();
+  await api.saveConnection(vaultRecord('secondMember'));
+  sidebarReply.resolve({ sidebarSections: [{ id: 'private', name: 'Private' }] }); profileReply.resolve({ displayName: 'First' });
+  await profile; assert.deepEqual(await sidebar, []);
+  const second = (await api.listSavedAccounts()).find(item => item.isActive);
+  assert.equal(second.userName, ''); assert.equal(disk.has('sidebar_sections_' + second.accountId), false);
+});
+
+test('optional Tailcat links normalize keys and validated links without accepting other origins or invalid ports', () => {
+  const key = 'tcABCDEFGHIJKLMNOPQRSTUVWXYZ123456';
+  assert.equal(har.normalizeOptionalTailcatLink(' ' + key + ' '), `tailcat://connect/${key}?port=8000`);
+  for (const port of [8000, 443, 65535]) {
+    const link = `tailcat://connect/${key}?port=${port}`; assert.equal(har.normalizeOptionalTailcatLink(link), link);
+  }
+  for (const bad of ['', 'https://public.example', 'tc', 'user@tcpeer', 'tcpeer/else', 'tailcat://other/tckey',
+    'tailcat://connect/key?port=1', 'tailcat://connect/tcpeer?port=0', 'tailcat://connect/tcpeer?port=65536', 'tailcat://connect/tcpeer?port=80&port=443']) {
+    assert.equal(har.normalizeOptionalTailcatLink(bad), '', bad);
+  }
+});
+
+test('public pairing discovers Tailcat from pair or status; direct and Tailcat-only records retain the right fallback', async t => {
+  const publicUrl = 'https://host.example', key = 'tcABCDEFGHIJKLMNOPQRSTUVWXYZ123456', link = `tailcat://connect/${key}?port=8000`;
+  const storage = new SecureStorage(); memoryVault(storage);
+  const tunnel = { prepare: async display => display.startsWith('tailcat:') ? 'http://127.0.0.1:9000' : display,
+    pendingIdentity: () => '', ensureIdentity: t.mock.fn(async () => '{}'), rollback() {}, commit() {} };
+  const pairer = new HostPairer(storage, tunnel);
+  let pairLink, statusLink;
+  t.mock.method(HostHttp.prototype, 'json', async path => path === '/connect/pair' ? { token: 'paired', tailcatLink: pairLink } :
+    { connected: true, tailcat: { ready: true, enabled: true, link: statusLink } });
+  for (const [source, fromPair, fromStatus, expected] of [[publicUrl, key, null, link], [publicUrl, '', link, link],
+    [publicUrl, '', null, ''], [link, '', null, link]]) {
+    pairLink = fromPair; statusLink = fromStatus;
+    const result = await pairer.pair(source, 'key', false, '', false); assert.equal(result.ok, true, result.error);
+    const record = await storage.loadConnection();
+    assert.deepEqual([record.publicServerUrl, record.tailcatLink, record.preferTailcat, record.tailcat, record.activeRouteKind, record.tailcatTarget, record.tailcatPort],
+      [source === link ? '' : publicUrl, expected, true, !!expected, expected ? 'tailcat' : 'direct', expected ? key : '', expected ? 8000 : 0]);
+  }
+});
+
+test('dual-route ensure enforces its initial deadline, shares the attempt, and promotes the still-running tunnel when ready', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10000 });
+  const api = new RokCore(), tunnel = api.session.tunnel, record = { ...vaultRecord('route'), publicServerUrl: 'https://public.example',
+    tailcatLink: 'tailcat://connect/tcPeer?port=8000', preferTailcat: true };
+  const loopback = 'http://127.0.0.1:9001', opens = []; let state = 'connecting', fail = false;
+  t.mock.method(tunnel, 'ensureIdentity', async () => '{}');
+  t.mock.method(tunnel, 'open', link => { opens.push(link); if (fail) throw Error('native unavailable'); return { url: loopback, handle: 1, identity: '{}' }; });
+  Object.assign(nativeBridge, { tailcatStatus: () => JSON.stringify({ listening: true, localURL: loopback, state }), tailcatStop() {}, vncBridgeStop() {} });
+  t.after(() => { for (const key of ['tailcatStatus', 'tailcatStop', 'vncBridgeStop']) delete nativeBridge[key]; });
+  const pending = Promise.all([tunnel.ensure(record), tunnel.ensure(record)]);
+  await new Promise(setImmediate); t.mock.timers.tick(3500);
+  assert.deepEqual(await pending, [record.publicServerUrl, record.publicServerUrl]); assert.equal(opens.length, 1);
+  assert.equal(tunnel.status().routeKind, 'public-fallback'); assert.equal(tunnel.status().fallbackActive, true);
+  assert.equal(tunnel.status().publicOrigin, record.publicServerUrl);
+  state = 'ready'; assert.equal(await tunnel.ensure(record), loopback); assert.equal(tunnel.status().routeKind, 'tailcat'); assert.equal(tunnel.status().fallbackActive, false);
+  memoryVault(api.secure); api.activate(record);
+  const reconnect = t.mock.method(api, 'reconnectRealtimeStreams', () => {});
+  const direct = await api.setPreferTailcat(false); assert.equal(direct.activeRouteKind, 'direct'); assert.equal(await api.ensureTransportReady(), record.publicServerUrl);
+  assert.equal(tunnel.status().fallbackActive, false); assert.equal((await api.loadConnection()).preferTailcat, false);
+  fail = true; const fallback = await api.setPreferTailcat(true); assert.equal(fallback.activeRouteKind, 'public-fallback');
+  assert.equal(await api.ensureTransportReady(), record.publicServerUrl); assert.equal(opens.length, 2);
+  fail = false; t.mock.timers.tick(500); assert.equal(await api.ensureTransportReady(), loopback); assert.equal(opens.length, 3);
+  assert.deepEqual(reconnect.mock.calls.map(call => call.arguments), [[0], [0]]);
+  tunnel.stop(); fail = true;
+  await assert.rejects(tunnel.ensure({ ...record, publicServerUrl: '', serverUrl: loopback, preferTailcat: false }), /native unavailable/);
+});
+
+test('tenant policies distinguish admin overrides from member defaults and preserve allowed model lists', () => {
+  const enabled = { virtualComputer: true, createBots: true, maxBots: 0, automations: true, voice: true, sharing: true, allowModelSwitch: true };
+  const restricted = { virtualComputer: false, createBots: false, maxBots: 3, automations: false, voice: false, sharing: false, allowModelSwitch: false };
+  assert.deepEqual(har.parseUserGranularPermissions({}, false), { ...enabled, allowModelSwitch: false });
+  assert.deepEqual(har.parseUserGranularPermissions(restricted, false), restricted);
+  assert.deepEqual(har.parseUserGranularPermissions(restricted, true), enabled);
+  for (const value of [null, -2, 'bad']) assert.equal(har.parseUserGranularPermissions({ maxBots: value }, false).maxBots, 0);
+  assert.equal(har.parseUserGranularPermissions({ allowModelSwitch: true }, false).allowModelSwitch, true);
+  assert.deepEqual(har.parseUserModelPolicy({ effort: '' }), { profileId: '', effort: 'default', allowedProfileIds: [] });
+  assert.deepEqual(har.parseUserModelPolicy({ profileId: 'p', effort: 'high', allowedProfileIds: ['p', null, 'q'] }),
+    { profileId: 'p', effort: 'high', allowedProfileIds: ['p', 'q'] });
+});
+
+test('model GET, save and forced reload preserve reload status; force accepts 202 and classifies 403', async t => {
+  const reload = { status: 'waiting', runningTurns: 2, forceable: true, forceRequestedAt: '2026-12-07T01:02:03Z', revision: 'rev1' };
+  assert.deepEqual(har.parseModelReloadStatus(reload), reload);
+  assert.deepEqual(har.parseModelReloadStatus({ runningTurns: -1 }), { status: '', runningTurns: 0, forceable: false, forceRequestedAt: '', revision: '' });
+  let code = 202, message = ''; const requests = [];
+  mockTransport(t, () => ({ async request(url, options) {
+    requests.push([url, options]); return { responseCode: code, result: JSON.stringify(code === 403 ? { error: message } : { config: {}, reload }) };
+  } }));
+  const api = new RokCore(); api.activate(vaultRecord('admin'));
+  const state = await api.getModelConfig(); assert.deepEqual(state.reload, reload);
+  assert.deepEqual((await api.saveModelConfig(state, 'pw')).reload, reload);
+  const result = await api.forceReloadModelConfig('pw'); assert.equal(result.ok, true); assert.deepEqual(result.reload, reload);
+  const [url, options] = requests.at(-1); assert.ok(url.endsWith('/local/model/reload/force'));
+  assert.deepEqual([options.method, options.header['X-RokBot-Admin-Password'], options.extraData, options.readTimeout], ['POST', 'pw', '{}', 30000]);
+  code = 403;
+  for (message of ['Admin password required', 'Forbidden for member']) {
+    const rejected = await api.forceReloadModelConfig(); assert.equal(rejected.ok, false);
+    assert.equal(rejected.requiresAdminPassword, message.startsWith('Admin')); assert.equal(rejected.forbiddenForMember, !rejected.requiresAdminPassword);
+  }
+});
+
+test('sidebar and usage parsers retain typed per-member sections, TTFT and throughput at every report level', () => {
+  assert.deepEqual(har.parseSidebarSections([null, { id: 's', name: 'Mine', collapsed: true, agentIds: ['b', 2] }, {}]),
+    [{ id: 's', name: 'Mine', collapsed: true, agentIds: ['b'] }, { id: '', name: '', collapsed: false, agentIds: [] }]);
+  const metrics = { avgTtftMs: 123, p50TtftMs: 82, outputTokensPerSec: 7.5 };
+  const totals = { ...metrics, requests: 4, input: 10, output: 3, cost: 2 };
+  const result = har.parseUsageDashboardPayload({ totals, buckets: [{ start: 'day', ...metrics, avgTtftMs: '42' }], dimensions: {
+    model: [{ key: 'm', avgTtftMs: 12, outputTokensPerSec: 3.2 }], agent: [{ key: 'a', avgTtftMs: 19, outputTokensPerSec: 5.1 }] } }, '7d');
+  assert.deepEqual([result.period, result.totalRequests, result.totalInputTokens, result.totalOutputTokens, result.totalCostUsd, result.avgTtftMs, result.p50TtftMs, result.outputTokensPerSec],
+    ['7d', 4, 10, 3, 2, 123, 82, 7.5]);
+  assert.deepEqual([result.dailySeries[0], result.byModel[0], result.byAgent[0]].map(row => [row.avgTtftMs, row.outputTokensPerSec]), [[42, 7.5], [12, 3.2], [19, 5.1]]);
+  assert.equal(har.parseUsageDashboardPayload(totals, 'all').p50TtftMs, 82);
+  assert.deepEqual(har.parseUsageDashboardPayload({}, '30d').dailySeries, []);
+});
+
+test('reactions keep valid wire order, survive transcript windows, clones and shared-array SSE updates', async () => {
+  const raw = [null, 'bad', {}, { emoji: '  ' }, { emoji: 2 }, { emoji: ' 🔥 ', by: ' bot ' }, { emoji: '🔥', by: 'user' }, { emoji: '❤️' }];
+  const reactions = [{ emoji: '🔥', by: 'bot' }, { emoji: '🔥', by: 'user' }, { emoji: '❤️', by: '' }];
+  for (const invalid of [null, {}, undefined]) assert.deepEqual(har.parseTranscriptReactions(invalid), []);
+  assert.deepEqual(har.parseTranscriptReactions(raw), reactions);
+  const entry = { id: 'msg', type: 'send-message', text: 'hello', reactions: raw };
+  const window = transcriptPage({ entries: [{ seq: 1, entry }] }, 'bot', '');
+  const cached = har.cloneTranscriptEntry(window.entries[0]);
+  cached.reactions[0].emoji = '👍'; cached.reactions.pop();
+  assert.deepEqual(window.entries[0].reactions, reactions);
+  const api = attachmentApi({});
+  const { ArkTSUtils } = await import('kit:@kit.ArkTS');
+  for (const type of ['snapshot', 'appended', 'updated']) {
+    const event = frame('transcript', { type, entries: [entry], entry });
+    event.parsed = ArkTSUtils.ASON.parse(event.rawJson);
+    const delta = api.parseRealtimeFrame(event);
+    assert.equal(delta.kind, 'transcript_' + type);
+    assert.deepEqual((delta.entry ?? delta.entries[0]).reactions, reactions);
+  }
+  const update = extra => api.parseRealtimeFrame(frame('transcript', { type: 'updated', entry: { id: 'msg', ...extra } })).entry;
+  assert.equal(update({ text: 'updated text' }).reactions, undefined);
+  assert.deepEqual(update({ reactions: [] }).reactions, []);
+  assert.deepEqual(update({ reactions: [{ emoji: '👍' }] }).reactions, [{ emoji: '👍', by: '' }]);
+});
+
+test('cooldown distinguishes provider markers from unrelated 503s and extracts nested retry metadata', () => {
+  const no = { isCooling: false, retryAfterSeconds: 0, retryAt: '' };
+  for (const invalid of [null, undefined, {}, { error: '503 unavailable', isCooling: 'true' }]) assert.deepEqual(har.detectInstaboxCooldown(invalid), no);
+  for (const signal of [{ code: 'E_INSTABOX_MACHINE_COOLDOWN' }, { isCooling: true }, { reason: '机器冷却中' },
+    { lastError: 'Machine_Cooldown' }, { error: 'Box: E_INSTABOX_MACHINE_COOLDOWN' }]) {
+    const boxStatus = { detail: { ...signal, retryAfterSeconds: '32.7', retryAt: '2026-12-07T12:00:00Z' } };
+    const expected = { isCooling: true, retryAfterSeconds: 32, retryAt: '2026-12-07T12:00:00Z' };
+    assert.deepEqual(har.detectInstaboxCooldown({ boxStatus }), expected);
+    const status = attachmentApi({}).parseRealtimeFrame(frame('forever-box', { boxStatus })).boxStatus;
+    for (const [key, value] of Object.entries(expected)) assert.equal(status[key], value);
+  }
+  for (const bad of [-4, 'bad', Infinity, null]) assert.equal(har.detectInstaboxCooldown({ retryAfterSeconds: bad }).retryAfterSeconds, 0);
+});
+
+test('box catalog distinguishes explicit, none and inherited bindings and supports hosts without registries', () => {
+  const unavailable = { available: false, defaultBoxId: '', boundExecutionBoxId: 'default', boxes: [] };
+  for (const raw of [null, undefined, {}, { available: false, boxes: [] }]) assert.deepEqual(har.parseExecutionBoxesState(raw, null, 'a'), unavailable);
+  const catalog = { defaultBoxId: 'cloud', boxes: [null, {}, { id: 'cloud', name: 'Cloud', kind: 'instabox', status: 'unavailable',
+    lastError: '冷却中', detail: { retryAfterSeconds: 7, retryAt: 'later' } }], bindings: { a: 'work' } };
+  const state = har.parseExecutionBoxesState(catalog, { mode: 'unavailable', binding: 'offline', box: null }, 'a');
+  assert.deepEqual(state, { available: true, defaultBoxId: 'cloud', boundExecutionBoxId: 'offline', boxes: [{ id: 'cloud',
+    name: 'Cloud', kind: 'instabox', status: 'unavailable', isDefault: true, isCooling: true, retryAfterSeconds: 7, retryAt: 'later', lastError: '冷却中' }] });
+  for (const [bot, agent, binding] of [[{ mode: 'none' }, 'a', 'none'], [{ binding: 'default' }, 'a', 'default'],
+    [null, 'a', 'work'], [null, 'b', 'default'], [null, '', 'default']]) {
+    assert.equal(har.parseExecutionBoxesState(catalog, bot, agent).boundExecutionBoxId, binding);
+  }
+});
+
+test('structured HTTP cooldown errors retain retry timing without mislabeling a generic 503', async t => {
+  const api = new RokCore(); api.activate(vaultRecord('boxes'));
+  let detail = { code: 'E_INSTABOX_MACHINE_COOLDOWN', retryAfterSeconds: 15, retryAt: 'later' };
+  mockTransport(t, () => ({ async request() {
+    return { responseCode: 503, result: JSON.stringify({ error: 'not ready', detail }) };
+  } }));
+  const cooling = await api.getForeverBoxViewer('bot', true);
+  assert.deepEqual([cooling.isCooling, cooling.retryAfterSeconds, cooling.retryAt, cooling.httpCode], [true, 15, 'later', 503]);
+  detail = {};
+  const unavailable = await api.getForeverBoxViewer('bot', true);
+  assert.deepEqual([unavailable.isCooling, unavailable.retryAfterSeconds, unavailable.retryAt, unavailable.httpCode], [false, 0, '', 503]);
+});
+
+test('audit accepts wrapped or direct records, skips malformed lines and keeps stable fallback ids', () => {
+  const at = '2026-01-01T00:00:00Z';
+  const rows = [null, { malformed: true }, { atMs: 0, at, requestId: 'req', agentId: 'agent', surface: 'chat', tool: 'read',
+    target: 'doc', decision: 'grant', mode: 'rule', ruleId: 'r', applied: true }, { at, decision: 'held_for_user' }, { at: 'bad', decision: 'denied' }];
+  const items = har.parseAutoApproveAuditList({ records: rows });
+  assert.deepEqual(items, har.parseAutoApproveAuditList(rows));
+  assert.equal(items.length, 3);
+  assert.deepEqual(items[0], { id: 'req', atMs: 0, agentId: 'agent', surface: 'chat', tool: 'read', target: 'doc', decision: 'approved',
+    mode: 'rule', ruleId: 'r', applied: true });
+  assert.deepEqual(items[1], { id: `audit-${Date.parse(at)}-3`, atMs: Date.parse(at), agentId: '', surface: '', tool: '', target: '',
+    decision: 'log', mode: '', ruleId: '', applied: false });
+  assert.equal(items[2].id, 'audit-0-4'); assert.equal(items[2].decision, 'denied');
+  for (const invalid of [null, undefined, { records: {} }]) assert.deepEqual(har.parseAutoApproveAuditList(invalid), []);
+});
+
+test('core reads and mutates encoded bot binding routes, refreshes state, and handles unsupported hosts', async () => {
+  const api = new RokCore(), calls = [], id = 'bot/甲', path = '/local/bots/bot%2F%E7%94%B2/box';
+  let binding = 'default';
+  api.http.json = async (url, method = 'GET', body) => {
+    calls.push([url, method, body]);
+    if (url === '/local/boxes') return { boxes: [] };
+    assert.equal(url, path);
+    if (method !== 'GET') binding = body?.executionBoxId ?? 'default';
+    return { binding };
+  };
+  assert.equal((await api.getExecutionBoxesState('')).available, true);
+  assert.deepEqual(calls.splice(0), [['/local/boxes', 'GET', undefined]]);
+  for (const target of ['work', 'none', 'default', '']) {
+    const inherits = !target || target === 'default';
+    assert.equal((await api.setBotExecutionBox(id, target)).boundExecutionBoxId, inherits ? 'default' : target);
+    assert.deepEqual(calls.splice(0), [[path, inherits ? 'DELETE' : 'PUT', inherits ? undefined : { executionBoxId: target }],
+      ['/local/boxes', 'GET', undefined], [path, 'GET', undefined]]);
+  }
+  for (const unsupported of ['/local/boxes', path]) {
+    api.http.json = async url => { if (url === unsupported) throw new HostError(404, 'unsupported'); return { boxes: [] }; };
+    assert.deepEqual(await api.getExecutionBoxesState(id), { available: false, boxes: [], boundExecutionBoxId: 'default', defaultBoxId: '' });
+  }
+  api.http.json = async () => { throw new HostError(403, 'forbidden'); };
+  await assert.rejects(api.setBotExecutionBox(id, 'work'), /forbidden/);
+});
+
+test('audit reads clamp limit and degrade to empty on denied, missing or offline routes', async () => {
+  const api = new RokCore(), paths = [];
+  api.http.json = async path => { paths.push(path); return { records: [{ requestId: 'ok' }] }; };
+  for (const [input, expected] of [[0, 1], [501, 500], [2.8, 2], [NaN, 100]]) {
+    assert.equal((await api.listAutoApproveAudit(input))[0].id, 'ok');
+    assert.equal(paths.pop(), `/local/auto-approve-audit?limit=${expected}`);
+  }
+  for (const failure of [new HostError(403, 'member'), new HostError(404, 'old host'), new Error('offline')]) {
+    api.http.json = async () => { throw failure; };
+    assert.deepEqual(await api.listAutoApproveAudit(30), []);
+  }
+});
+
+test('speed math uses decimal Mbps, mean RTT and mean successive RTT difference', () => {
+  assert.equal(har.computeSpeedMbps(1048576, 500), 16.777216);
+  for (const [bytes, ms] of [[0, 1], [10, 0], [-1, 2], [2, -1], [NaN, 2], [2, Infinity]]) assert.equal(har.computeSpeedMbps(bytes, ms), 0);
+  assert.deepEqual(har.computePingStats([]), { pingMs: 0, jitterMs: 0 });
+  assert.deepEqual(har.computePingStats([9]), { pingMs: 9, jitterMs: 0 });
+  assert.deepEqual(har.computePingStats([10, NaN, 20, -1, 15]), { pingMs: 15, jitterMs: 7.5 });
+});
+
+test('speedtest uses four probes, actual binary lengths, tiled random bytes, and immutable progress snapshots', async t => {
+  const api = new RokCore(); api.activate(vaultRecord('probe'));
+  const crypto = (await import('kit:@kit.CryptoArchitectureKit')).cryptoFramework;
+  const tile = Uint8Array.from({ length: 4096 }, (_, index) => (index + (index >>> 8)) & 255);
+  let randomCalls = 0, now = 1000, probes = 0, serverMs = 100, route = 'direct';
+  crypto.createRandom = () => ({ generateRandomSync(size) { assert.equal(size, 4096); randomCalls++; return { data: tile }; } });
+  t.after(() => delete crypto.createRandom);
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(api.session.tunnel, 'routeKind', () => route);
+  mockTransport(t, () => ({ async request(url, options) {
+    const path = url.slice('https://paired.example'.length);
+    assert.equal(options.header.Authorization, 'Bearer secret-token-probe');
+    if (path === '/local/speedtest/ping') {
+      assert.equal(options.method, 'GET'); now += 10 * ++probes; return { responseCode: 200, result: '{}' };
+    }
+    assert.equal(probes, 4);
+    if (path === '/local/speedtest/download?bytes=2097152') {
+      assert.equal(options.method, 'GET'); now += 100; return { responseCode: 200, result: new ArrayBuffer(2000000) };
+    }
+    assert.equal(path, '/local/speedtest/upload'); assert.equal(options.method, 'POST');
+    assert.equal(options.header['Content-Type'], 'application/octet-stream');
+    assert.ok(options.extraData instanceof ArrayBuffer); assert.equal(options.extraData.byteLength, 1048576);
+    const bytes = new Uint8Array(options.extraData);
+    for (let offset = 0; offset < bytes.length; offset += tile.length) assert.deepEqual(bytes.subarray(offset, offset + tile.length), tile);
+    now += 200; return { responseCode: 200, result: JSON.stringify({ bytes: 1000000, ms: serverMs }) };
+  } }));
+  for (const label of ['direct', 'tailcat', 'public-fallback']) {
+    route = label; probes = 0; serverMs = label === 'direct' ? 100 : 0;
+    const states = [], result = await api.runConnectionSpeedtest(state => states.push(state));
+    assert.deepEqual(states.map(state => [state.phase, state.progressPercent]), [['ping', 10], ['ping', 15], ['ping', 20], ['ping', 25], ['ping', 30],
+      ['download', 40], ['download', 70], ['upload', 75], ['upload', 95], ['done', 100]]);
+    assert.deepEqual(result, { phase: 'done', progressPercent: 100, pingMs: 25, jitterMs: 10, downloadMbps: 160,
+      uploadMbps: serverMs > 0 ? 80 : 40, routeLabel: label, testedAtMs: now, error: '' });
+    assert.deepEqual(states.at(-1), result); assert.equal(states[0].downloadMbps, 0);
+  }
+  assert.equal(randomCalls, 3);
+  api.http.json = async () => { throw new HostError(429, 'too many probes'); };
+  await assert.rejects(api.runConnectionSpeedtest(), /too many probes/);
+  assert.equal(randomCalls, 3);
+});
+
+test('runs (Host 1.2.0): snapshots parse run/recentRuns only when sent, and history is asked for with ?history=1', async () => {
+  const api = new RokCore(), calls = [];
+  const run = { runId: 'run_1', source: 'routine', routineId: 'a7', routineName: 'Digest', title: 'Digest', startedAtMs: 10,
+    state: 'running', plan: { steps: [{ title: 'Read', status: 'completed' }, { title: 'Write', status: 'in_progress' }, null], updatedAtMs: 11 } };
+  const base = { agentId: 'bot', name: 'Bot', isRunning: true, tasks: [], workers: [], activity: [] };
+  let reply = { snapshot: base };
+  api.http.json = async (...args) => { calls.push(args); return reply; };
+  const legacy = await api.getAgentTaskProgress('bot');
+  assert.equal('run' in legacy, false, 'an older Host leaves run out, so the client stays on the old path');
+  reply = { snapshot: { ...base, run: null } };
+  assert.equal((await api.getAgentTaskProgress('bot')).run, null, 'run: null means the Host has runs but none yet');
+  reply = { snapshot: { ...base, run, recentRuns: [{ ...run, runId: 'old', state: 'ended', outcome: 'incomplete', endedAtMs: 9 }, { title: 'no id' }] } };
+  const snap = await api.getAgentTaskProgress('bot', true);
+  assert.deepEqual(snap.run, { runId: 'run_1', source: 'routine', routineId: 'a7', routineName: 'Digest', title: 'Digest',
+    startedAtMs: 10, endedAtMs: 0, state: 'running', outcome: '',
+    steps: [{ title: 'Read', status: 'completed' }, { title: 'Write', status: 'in_progress' }] });
+  assert.deepEqual(snap.recentRuns.map(r => [r.runId, r.state, r.outcome]), [['old', 'ended', 'incomplete']]);
+  assert.deepEqual(calls.map(c => c[0]), ['/local/tasks/bot', '/local/tasks/bot', '/local/tasks/bot?history=1']);
+  assert.equal(har.parseRun(null), null);
+  assert.equal(har.runStepsDone(snap.run), 1);
+});
+
+test('run capsule follows the run as recorded: no guessing, routine source kept, endings only when the Store says so', () => {
+  const base = { agentId: 'bot', name: 'Bot', isRunning: true, tasks: [], activity: [],
+    workers: [{ kind: 'turn', status: 'running' }, { kind: 'subagent', workId: 's', status: 'running' }],
+    activeProgress: { summary: 'Checking logs · web_search', phase: 'working', done: 0, total: 0, open: 0, blocked: 0, runningWorkers: 1 } };
+  const run = (delta) => ({ runId: 'r', source: 'user', routineId: '', routineName: '', title: 'T', startedAtMs: 1, endedAtMs: 0,
+    state: 'running', outcome: '', steps: [], ...delta });
+  const steps = [{ title: '**Read**', status: 'completed' }, { title: 'Write', status: 'in_progress' }, { title: 'Ship', status: 'pending' }];
+  const cap = (r, shown = false) => har.computeRunCapsuleSummary({ ...base, run: r }, shown, false);
+
+  assert.deepEqual(cap(run({ steps })), { visible: true, ratioText: '1/3', headline: 'Write', phase: 'working', openCount: 2,
+    doneCount: 1, totalCount: 3, blockedCount: 0, runningWorkerCount: 1, source: 'user' });
+  // No plan: the Host's activity line, with the tool-name suffix stripped.
+  assert.equal(cap(run()).headline, 'Checking logs');
+  assert.equal(cap(run()).ratioText, '');
+  assert.equal(cap(run({ steps, state: 'background' })).phase, 'background');
+  assert.equal(cap(run({ steps, state: 'needs_input' })).phase, 'blocked');
+  assert.equal(cap(run({ steps, state: 'needs_input' })).blockedCount, 1);
+  // Ended: shown only while the Store holds it, with the Host's outcome; steps are never ticked off.
+  const ended = run({ steps, state: 'ended', outcome: 'incomplete', endedAtMs: 5 });
+  assert.equal(cap(ended).visible, false);
+  assert.deepEqual([cap(ended, true).phase, cap(ended, true).ratioText], ['incomplete', '1/3']);
+  assert.equal(cap(run({ state: 'ended', outcome: 'completed' }), true).phase, 'done');
+  assert.equal(cap(run({ state: 'ended', outcome: 'interrupted' }), true).phase, 'interrupted');
+  assert.equal(cap(run({ state: 'ended', outcome: 'failed' }), true).phase, 'failed');
+  assert.equal(cap(run({ source: 'routine', steps })).source, 'routine');
+  // A run nobody asked for (proactive, events) stays out of the header unless it has a plan.
+  assert.equal(cap(run({ source: 'other' })).visible, false);
+  assert.equal(cap(run({ source: 'other', steps })).visible, true);
+  assert.equal(cap(null).visible, false);
+  assert.equal(har.computeRunCapsuleSummary(null, true).visible, false);
+});
+
+test('run to-do: the plan when kept, else the batch tracked tasks (runTasks) with finished ones counted', () => {
+  const row = (key, status) => ({ key, title: key, status, notes: '', updatedAtMs: 1 });
+  const run = { runId: 'r', source: 'user', routineId: '', routineName: '', title: 'T', startedAtMs: 1, endedAtMs: 0, state: 'running', outcome: '', steps: [] };
+  const snap = { agentId: 'bot', name: 'Bot', isRunning: true, tasks: [], workers: [], activity: [], activeProgress: null, run,
+    runTasks: [row('T-1', 'done'), row('T-2', 'canceled'), row('T-3', 'for_review'), row('T-4', 'queued')] };
+  assert.deepEqual(har.runTodoSteps(snap).map((s) => s.status), ['completed', 'in_progress', 'pending']);
+  const cap = har.computeRunCapsuleSummary(snap, false, false);
+  assert.deepEqual([cap.ratioText, cap.headline], ['1/3', 'T-3']);
+  // A kept plan wins over tracked tasks.
+  const planned = { ...snap, run: { ...run, steps: [{ title: 'Only', status: 'in_progress' }] } };
+  assert.deepEqual(har.runTodoSteps(planned).map((s) => s.title), ['Only']);
+  assert.deepEqual(har.runTodoSteps(null), []);
+});
+
+test('run title: only a run the user or a routine started is named; Host-started runs carry an internal prompt', () => {
+  const run = (o) => ({ runId: 'r', source: 'user', routineId: '', routineName: '', title: '', startedAtMs: 1, endedAtMs: 0, state: 'ended', outcome: 'completed', steps: [], ...o });
+  assert.equal(har.runDisplayTitle(run({ title: 'Fix **the** build' })), 'Fix the build');
+  assert.equal(har.runDisplayTitle(run({ source: 'routine', routineName: 'Daily points' })), 'Daily points');
+  assert.equal(har.runDisplayTitle(run({ source: 'other', title: '[Proactive background check-in — silence-first]' })), '');
+  assert.equal(har.runDisplayTitle(run({ source: 'other', title: '[A background task just completed] A background task you started' })), '');
+  assert.equal(har.runDisplayTitle(null), '');
+});
+
+test('upstream v2026.12.07-12.13.3 protocol parsers: context window, message delete, plugin links, skills revisions, canvas slug, published apps', async () => {
+  const up = await import(new URL('api/UpstreamProtocol.ets', core));
+  const { memberModelBody } = await import(new URL('api/ModelProtocol.ets', core));
+  const { parseUsageDashboardPayload } = await import(new URL('api/TenantAndReloadProtocol.ets', core));
+  const { parseRokSettingsDeepLink } = await import(new URL('api/SettingsDeepLink.ets', core));
+
+  // 1. Bot Context Window Inspector (#277)
+  const ctx = up.parseBotContextSnapshot({
+    ok: true, agentId: 'bot-1', agentName: 'Alpha', model: 'gpt-5', providerName: 'OpenAI',
+    usedTokens: 48000, contextWindowTokens: 128000, usagePercent: 37.5, remainingTokens: 80000,
+    estimatedRemainingRequests: 12, health: 'healthy',
+    promptCache: { supported: true, hitRatePercent: 64.2, cacheReadTokens: 20000, cacheWriteTokens: 4000, uncachedInputTokens: 24000 },
+    compaction: { enabled: true, thresholdTokens: 96000, thresholdPercentOfWindow: 75, inputBudget: 112000, outputReserve: 16000 },
+    breakdown: { systemTokens: 3000, toolsTokens: 5000, toolResultsTokens: 12000, conversationTokens: 28000, remainingTokens: 80000 },
+    items: [{ id: 'it1', category: 'system', title: 'System Prompt', tokens: 3000, preview: 'You are...' }]
+  });
+  assert.equal(ctx.usedTokens, 48000);
+  assert.equal(ctx.promptCache.hitRatePercent, 64.2);
+  assert.equal(ctx.compaction.thresholdTokens, 96000);
+  assert.equal(ctx.breakdown.conversationTokens, 28000);
+  assert.equal(ctx.items.length, 1);
+
+  // 2. Message delete ID sanitization (#285-#289)
+  assert.deepEqual(up.normalizeDeleteEntryIds([' m1 ', 'm1', '', 'bad\nid', 'm2']), ['m1', 'm2']);
+  const delRes = up.parseMessageDeleteResult({ ok: true, agentId: 'bot-1', deletedIds: ['m1'], remainingCount: 4 }, 'bot-1');
+  assert.deepEqual(delRes, { ok: true, agentId: 'bot-1', deletedIds: ['m1'], remainingCount: 4 });
+
+  // 3. Plugin links, marketplace & workbench URL (#255/#263/#266)
+  const link = up.parsePluginLinkUrl('https://host.example/plugin-ui/coding-agents/?session=sess_42&machine=mac-1');
+  assert.deepEqual({ p: link.pluginId, s: link.sessionId, m: link.machineId }, { p: 'coding-agents', s: 'sess_42', m: 'mac-1' });
+  const localLink = up.parsePluginLinkUrl('rokbot-local://plugin-ui/coding-agents?sessionId=s9');
+  assert.equal(localLink.pluginId, 'coding-agents');
+  assert.equal(localLink.sessionId, 's9');
+  assert.equal(up.extractPluginLinksFromText('Open https://127.0.0.1:4321/plugin-ui/coding-agents/?session=abc now').length, 1);
+  const wbUrl = up.buildPluginWorkbenchUrl('http://127.0.0.1:9999/plugin-ui/coding-agents/?ticket=t1', 'abc', 'mac1', true, true, true);
+  assert.ok(wbUrl.includes('ticket=t1') && wbUrl.includes('theme=dark') && wbUrl.includes('lang=zh') && wbUrl.includes('session=abc') && wbUrl.includes('machine=mac1'));
+  const mp = up.parsePluginMarketplaceResult({
+    items: [{ id: 'coding-agents', name: { zh: '本地编码代理', en: 'Coding Agents' }, builtin: true, experimental: true, hasUi: true }],
+    registries: [{ id: 'official', name: 'Official', url: 'builtin://index.json', builtin: true }]
+  });
+  assert.equal(mp.items[0].nameZh, '本地编码代理');
+  assert.equal(mp.registries.length, 1);
+
+  // 4. Multi-tenant member model routing & usage scope (#292)
+  const memberPayload = memberModelBody({
+    scope: 'member', hostDefaultPrimaryProfileId: 'p-host',
+    providers: [], profiles: [{ id: 'p-1', name: 'Fast', modelId: 'm1', providerId: 'pr1', reasoningEffort: 'high', contextWindow: 0, compactionThreshold: 0 }],
+    defaultPrimaryProfileId: 'p-1', defaultFallbackProfileIds: [],
+    scenarioRoutes: { suggestions: '', compaction: '', memory: '', autoReview: '', subagent: '', automation: '', proactive: '' },
+    botRoutes: [{ agentId: 'bot-a', primaryProfileId: 'p-1', fallbackProfileIds: [] }], rawAdaptiveRoutingJson: ''
+  }, {});
+  assert.equal(memberPayload.providers, undefined);
+  assert.equal(memberPayload.userDefaultRoute.profileId, 'p-1');
+  assert.equal(memberPayload.botRoutes['bot-a'].profileId, 'p-1');
+
+  const usageAll = parseUsageDashboardPayload({
+    scope: 'all', canViewAllUsers: true, multiUser: true,
+    totals: { requests: 10, input: 1000, output: 500 },
+    dimensions: { model: [], agent: [], user: [{ key: 'u1', label: 'Alice', requests: 6, total: 900, cost: 0.2 }] },
+    buckets: []
+  }, '7d');
+  assert.equal(usageAll.scope, 'all');
+  assert.equal(usageAll.canViewAllUsers, true);
+  assert.equal(usageAll.byUser[0].label, 'Alice');
+
+  // 5. Upstream 1.31.0 RPC parsers & settings deep links
+  assert.equal(up.parseReplySuggestions({ outcome: 'GROK_BOT_REPLY_SUGGESTIONS_OUTCOME_SUGGESTED', suggestions: [{ label: 'Run tests', prompt: 'Please run tests' }] }).suggestions[0].prompt, 'Please run tests');
+  assert.equal(up.parseAutomationSuggestionAccept({ result: 'GROK_BOT_AUTOMATION_SUGGESTION_ACCEPT_RESULT_ADDED', automationId: 'a1' }).status, 'added');
+  assert.equal(up.parseSkillRevisions({ revisions: [{ id: 'rev-1', created: true, content: 'step 1' }] })[0].id, 'rev-1');
+  assert.equal(up.isValidPageSlug('my-dashboard-1'), true);
+  assert.equal(up.isValidPageSlug('Bad_Slug!'), false);
+  assert.equal(up.parsePublishedApps({ apps: [{ slug: 'demo-app', visibility: 'public', url: 'https://host/apps/demo-app' }] })[0].slug, 'demo-app');
+  assert.equal(parseRokSettingsDeepLink('rokbot-local://settings/plugins'), 'plugins');
+  assert.equal(parseRokSettingsDeepLink('rokbot-local://settings/context'), 'context');
 });

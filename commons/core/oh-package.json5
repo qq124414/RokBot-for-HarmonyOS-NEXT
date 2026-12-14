@@ -1,6 +1,6 @@
 {
   "name": "@rokbot/core",
-  "version": "0.1.0",
+  "version": "1.31.0",
   "description": "RokBot HarmonyOS NEXT Common Core Infrastructure HAR",
   "main": "Index.ets",
   "author": "RokBot",

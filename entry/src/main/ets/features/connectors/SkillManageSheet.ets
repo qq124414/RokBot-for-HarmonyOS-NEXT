@@ -6,6 +6,8 @@ import { formatShortTime, RBL } from '../../theme/RokLocalize';
 import { RokColor } from '../../theme/RokTheme';
 import { RokIcon } from '../../components/common/RokIcon';
 import { RokPageHeader } from '../../components/common/RokPageHeader';
+import { RokCircleIconButton } from '../../components/common/RokSurfaceKit';
+import { SkillRevisionsSheet } from './SkillRevisionsSheet';
 
 @Builder
 export function SkillManageRouteBuilder(): void {
@@ -37,6 +39,10 @@ export struct SkillManageSheet {
   @Local skills: Array<AgentSkillWorkflowItem> = [];
   @Local loading: boolean = true;
   @Local busyId: string = '';
+  @Local editorOpen: boolean = false;
+  @Local editorIsCreate: boolean = false;
+  @Local editorSkillName: string = '';
+  @Local editorDesc: string = '';
 
   private get avoidBottomVp(): number { return this.ui.avoidBottomVp; }
 
@@ -68,9 +74,38 @@ export struct SkillManageSheet {
     await this.reloadSkills();
   }
 
+  @Builder
+  private buildSkillEditorSheet() {
+    SkillRevisionsSheet({
+      agentId: this.agentId,
+      isCreate: this.editorIsCreate,
+      skillName: this.editorSkillName,
+      initialDescription: this.editorDesc,
+      initialContent: '',
+      onSaved: () => {
+        void this.reloadSkills();
+      },
+      onClose: () => {
+        this.editorOpen = false;
+      }
+    })
+  }
+
   build() {
     Column({ space: 12 }) {
-      RokPageHeader({ title: RBL($r('app.string.bot_skills_sharing')), onBack: () => this.onClose() })
+      RokPageHeader({ title: RBL($r('app.string.bot_skills_sharing')), onBack: () => this.onClose() }) {
+        RokCircleIconButton({
+          iconName: 'plus',
+          buttonSize: 36,
+          iconSize: 16,
+          onTap: () => {
+            this.editorIsCreate = true;
+            this.editorSkillName = '';
+            this.editorDesc = '';
+            this.editorOpen = true;
+          }
+        })
+      }
 
       if (this.loading) {
         Column() {
@@ -145,6 +180,19 @@ export struct SkillManageSheet {
                         .enabled(this.busyId !== ri.item.id)
                         .onClick(() => { void this.updatePublication(ri.item.id, 'publish'); })
                     }
+
+                    Button(RBL($r('app.string.u131_skill_edit')) + ' / ' + RBL($r('app.string.u131_skill_history')))
+                      .height(30)
+                      .fontSize(12)
+                      .fontColor(RokColor.blueAccent)
+                      .backgroundColor(RokColor.blueTint)
+                      .borderRadius(15)
+                      .onClick(() => {
+                        this.editorIsCreate = false;
+                        this.editorSkillName = ri.item.name;
+                        this.editorDesc = ri.item.description;
+                        this.editorOpen = true;
+                      })
                   }
                 }
                 .alignItems(HorizontalAlign.Start)
@@ -173,6 +221,19 @@ export struct SkillManageSheet {
     .width('100%')
     .height('100%')
     .backgroundColor(RokColor.bgPrimary)
+    .bindSheet(this.editorOpen, this.buildSkillEditorSheet(), {
+      height: SheetSize.LARGE,
+      dragBar: true,
+      showClose: true,
+      title: {
+        title: this.editorIsCreate
+          ? RBL($r('app.string.u131_skill_new'))
+          : (this.editorSkillName || RBL($r('app.string.u131_skill_edit')))
+      },
+      preferType: SheetType.CENTER,
+      backgroundColor: RokColor.bgPrimary,
+      onDisappear: () => { this.editorOpen = false; }
+    })
     .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
   }
 }

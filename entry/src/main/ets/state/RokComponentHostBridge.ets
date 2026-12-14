@@ -22,6 +22,7 @@ export interface IRokHandBackHost {
 export interface IRokInlineWebHost {
   fetchCanvasOfflineHtml(canvasId: string): Promise<string>;
   readResolvedAttachmentTextPreview(agentId: string, attachment: TranscriptAttachment): Promise<AttachmentTextPreview>;
+  tryOpenSettingsLink(rawUrl: string): boolean;
 }
 
 const DEFAULT_PROFILE: UserProfileData = {
@@ -60,6 +61,7 @@ class FallbackInlineWebHost implements IRokInlineWebHost {
     };
     return empty;
   }
+  tryOpenSettingsLink(_rawUrl: string): boolean { return false; }
 }
 
 let avatarHost: IRokAvatarHost = new FallbackAvatarHost();

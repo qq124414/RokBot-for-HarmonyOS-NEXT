@@ -4,11 +4,12 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { unifiedDataChannel } from '@kit.ArkData';
 import { image } from '@kit.ImageKit';
 import { LatexMathColorFormat, latexStringToImageWithError, TeXResultCode } from '@cangjie-tpc/formula_hybrid';
+import { detectCodeLanguage } from '@rokbot/core';
 import { RBL } from '../../theme/RokLocalize';
 import { RokColor, RokTheme } from '../../theme/RokTheme';
-import { detectCodeLanguage } from '../common/RokCodeHighlighter';
 import { RokStyledCodeText } from '../common/RokCodeView';
 import { RokIcon } from '../common/RokIcon';
+import { getRokInlineWebHost } from '../../state/RokComponentHostBridge';
 import { RokUiStateV2 } from '../../state/RokUiStateV2';
 import {
   CANVAS_LINK_RE,
@@ -265,6 +266,7 @@ struct RokStyledMarkdownText {
   @Param codeBgHex: string = '#160F172A';
   @Param maxWidthVp: number = 280;
   @Param textAlignMode: TextAlign = TextAlign.Start;
+  @Param allowTextSelection: boolean = true;
   @Event onOpenLink: (url: string) => void = () => {};
 
   private readonly textCtrl: TextController = new TextController();
@@ -332,7 +334,7 @@ struct RokStyledMarkdownText {
         .textAlign(this.textAlignMode)
         .wordBreak(WordBreak.BREAK_WORD)
         .constraintSize({ maxWidth: this.maxWidthVp })
-        .copyOption(CopyOptions.LocalDevice)
+        .copyOption(this.allowTextSelection ? CopyOptions.LocalDevice : CopyOptions.None)
         .enableDataDetector(true)
         .dataDetectorConfig({
           types: [
@@ -349,7 +351,7 @@ struct RokStyledMarkdownText {
         .textAlign(this.textAlignMode)
         .wordBreak(WordBreak.BREAK_WORD)
         .constraintSize({ maxWidth: this.maxWidthVp })
-        .copyOption(CopyOptions.LocalDevice)
+        .copyOption(this.allowTextSelection ? CopyOptions.LocalDevice : CopyOptions.None)
         .onAttach(() => {
           this.syncStyledText();
         })
@@ -383,6 +385,7 @@ struct RokMathFormulaBlock {
   @Param fgHex: string = '#141414';
   @Param bgHex: string = '#F8FAFC';
   @Param maxWidthVp: number = 280;
+  @Param allowTextSelection: boolean = true;
 
   @Local formulaPixelMap: image.PixelMap | null = null;
   @Local formulaWidthVp: number = 0;
@@ -476,7 +479,7 @@ struct RokMathFormulaBlock {
             .fontFamily('monospace')
             .fontSize(13)
             .fontColor(this.fgHex)
-            .copyOption(CopyOptions.LocalDevice)
+            .copyOption(this.allowTextSelection ? CopyOptions.LocalDevice : CopyOptions.None)
         }
       }
       .padding({ left: 12, right: 12, top: 10, bottom: 10 })
@@ -500,6 +503,7 @@ export struct RokMarkdownView {
   private get isDark(): boolean { return this.ui.effectiveDark; }
   @Param maxInnerWidthVp: number = 280;
   @Param allowHtmlPreview: boolean = false;
+  @Param allowTextSelection: boolean = true;
   @Event onOpenCanvas: (canvasId: string) => void = () => {};
   @Event onPreviewHtml: (title: string, html: string) => void = () => {};
 
@@ -640,6 +644,9 @@ export struct RokMarkdownView {
       this.onOpenCanvas(canvasMatch[1].toLowerCase());
       return;
     }
+    if (getRokInlineWebHost().tryOpenSettingsLink(trimmed)) {
+      return;
+    }
     if (/^https?:\/\//i.test(trimmed)) {
       try {
         const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -711,6 +718,7 @@ export struct RokMarkdownView {
             codeTextHex: this.codeSpanTextTint(),
             codeBgHex: this.codeSpanBgTint(),
             maxWidthVp: this.safeMaxW(),
+            allowTextSelection: this.allowTextSelection,
             onOpenLink: (url: string) => this.openExternalOrCanvasUrl(url)
           })
         } else if (blockItem.item.kind === 'math') {
@@ -718,7 +726,8 @@ export struct RokMarkdownView {
             formula: blockItem.item.text,
             fgHex: this.textHex(),
             bgHex: this.isUserBubble ? '#24FFFFFF' : RokTheme.hex(RokColor.codeBg, this.isDark),
-            maxWidthVp: this.safeMaxW()
+            maxWidthVp: this.safeMaxW(),
+            allowTextSelection: this.allowTextSelection
           })
         } else if (blockItem.item.kind === 'divider') {
           Divider()
@@ -776,7 +785,8 @@ export struct RokMarkdownView {
                   langHint: blockItem.item.lang,
                   fontSizeFp: 12.5,
                   lineHeightFp: 19.5,
-                  maxLinesLimit: 400
+                  maxLinesLimit: 400,
+                  allowTextSelection: this.allowTextSelection
                 })
               }
               .alignItems(HorizontalAlign.Start)
@@ -792,7 +802,7 @@ export struct RokMarkdownView {
           .borderRadius(12)
           .clip(true)
           .border({ width: 1, color: RokColor.cardBorder })
-          .draggable(true)
+          .draggable(this.allowTextSelection)
           .onDragStart((event: DragEvent): DragItemInfo => {
             const record = new unifiedDataChannel.PlainText();
             record.textContent = blockItem.item.text;
@@ -813,6 +823,7 @@ export struct RokMarkdownView {
               codeTextHex: this.codeSpanTextTint(),
               codeBgHex: this.codeSpanBgTint(),
               maxWidthVp: Math.max(88, this.safeMaxW() - 14),
+              allowTextSelection: this.allowTextSelection,
               onOpenLink: (url: string) => this.openExternalOrCanvasUrl(url)
             })
           }
@@ -863,6 +874,7 @@ export struct RokMarkdownView {
                   codeTextHex: this.codeSpanTextTint(),
                   codeBgHex: this.codeSpanBgTint(),
                   maxWidthVp: Math.max(76, this.safeMaxW() - 22 - li.item.indentLevel * 14),
+                  allowTextSelection: this.allowTextSelection,
                   onOpenLink: (url: string) => this.openExternalOrCanvasUrl(url)
                 })
               }
@@ -892,6 +904,7 @@ export struct RokMarkdownView {
                       codeBgHex: this.codeSpanBgTint(),
                       maxWidthVp: this.tableCellTextWidthVp(blockItem.item, cellItem.item.colIndex),
                       textAlignMode: this.resolveTextAlign(cellItem.item.align),
+                      allowTextSelection: this.allowTextSelection,
                       onOpenLink: (url: string) => this.openExternalOrCanvasUrl(url)
                     })
                   }
@@ -926,6 +939,7 @@ export struct RokMarkdownView {
               codeTextHex: this.codeSpanTextTint(),
               codeBgHex: this.codeSpanBgTint(),
               maxWidthVp: this.safeMaxW(),
+              allowTextSelection: this.allowTextSelection,
               onOpenLink: (url: string) => this.openExternalOrCanvasUrl(url)
             })
 

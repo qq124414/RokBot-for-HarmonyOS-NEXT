@@ -117,6 +117,19 @@ const TAG_ALIASES: Record<string, string> = {
   'md': 'markdown', 'markdown': 'markdown'
 };
 
+const NON_CODE_BINARY_EXTS: Set<string> = new Set<string>([
+  'doc', 'docx', 'docm', 'dot', 'dotx',
+  'xls', 'xlsx', 'xlsm', 'xlsb', 'xlt', 'xltx',
+  'ppt', 'pptx', 'pptm', 'pps', 'ppsx', 'pot', 'potx',
+  'odt', 'ods', 'odp', 'rtf', 'wps', 'et', 'dps',
+  'pdf', 'epub', 'zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'xz',
+  'apk', 'hap', 'app', 'hsp', 'har',
+  'png', 'jpg', 'jpeg', 'jfif', 'gif', 'webp', 'bmp', 'heic', 'heif', 'avif', 'ico', 'tif', 'tiff',
+  'mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi',
+  'mp3', 'wav', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'flac',
+  'wasm', 'so', 'dylib', 'dll', 'exe', 'bin'
+]);
+
 export function detectCodeLanguage(fileNameOrLang: string, mimeType: string = ''): CodeLanguageInfo {
   const clean = (fileNameOrLang || '').trim().split(/[?#]/)[0];
   const lower = clean.toLowerCase();
@@ -146,6 +159,9 @@ export function detectCodeLanguage(fileNameOrLang: string, mimeType: string = ''
   const dot = base.lastIndexOf('.');
   if (dot >= 0 && dot < base.length - 1) {
     const ext = base.substring(dot + 1);
+    if (NON_CODE_BINARY_EXTS.has(ext)) {
+      return { id: 'plain', label: 'Text', isCode: false };
+    }
     const mapped = EXT_TO_LANG[ext];
     if (mapped !== undefined) {
       return { id: mapped, label: LANG_LABELS[mapped] ?? mapped, isCode: mapped !== 'plain' && mapped !== 'markdown' };
@@ -153,12 +169,18 @@ export function detectCodeLanguage(fileNameOrLang: string, mimeType: string = ''
   }
 
   const lowMime = (mimeType || '').toLowerCase();
+  if (lowMime.includes('openxmlformats') || lowMime.includes('opendocument') ||
+    lowMime.includes('msword') || lowMime.includes('ms-excel') || lowMime.includes('ms-powerpoint')) {
+    return { id: 'plain', label: 'Text', isCode: false };
+  }
   if (lowMime.includes('python')) return { id: 'python', label: 'Python', isCode: true };
   if (lowMime.includes('typescript')) return { id: 'typescript', label: 'TypeScript', isCode: true };
   if (lowMime.includes('javascript')) return { id: 'javascript', label: 'JavaScript', isCode: true };
   if (lowMime.includes('json')) return { id: 'json', label: 'JSON', isCode: true };
   if (lowMime.includes('html')) return { id: 'html', label: 'HTML', isCode: true };
-  if (lowMime.includes('xml')) return { id: 'xml', label: 'XML', isCode: true };
+  if (lowMime === 'application/xml' || lowMime === 'text/xml' || /\+xml(?:;|$)/.test(lowMime)) {
+    return { id: 'xml', label: 'XML', isCode: true };
+  }
   if (lowMime.includes('css')) return { id: 'css', label: 'CSS', isCode: true };
   if (lowMime.includes('yaml')) return { id: 'yaml', label: 'YAML', isCode: true };
   if (lowMime.includes('shell') || lowMime.includes('x-sh')) return { id: 'bash', label: 'Shell', isCode: true };

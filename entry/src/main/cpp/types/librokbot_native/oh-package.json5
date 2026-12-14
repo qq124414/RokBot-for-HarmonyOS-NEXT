@@ -1,7 +1,7 @@
 {
   "name": "librokbot_native.so",
   "types": "./index.d.ts",
-  "version": "0.1.0",
+  "version": "1.31.0",
   "author": "RokBot",
   "license": "SEE LICENSE IN LICENSE",
   "description": "RokBot HarmonyOS NEXT NAPI bridge for Tailcat and VNC loopback proxy"

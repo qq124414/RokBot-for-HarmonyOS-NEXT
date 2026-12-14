@@ -1,12 +1,36 @@
-import { common, UIExtensionContentSession } from '@kit.AbilityKit';
+import { common, ConfigurationConstant, UIExtensionContentSession } from '@kit.AbilityKit';
 import { uniformTypeDescriptor } from '@kit.ArkData';
 import { fileIo, fileUri } from '@kit.CoreFileKit';
-import { getRokCore, RokAgentSummary } from '@rokbot/core';
+import { getRokCore, RokAgentSummary, UserProfileData } from '@rokbot/core';
 import { AppLockOverlay } from '../../features/privacy/AppLockOverlay';
-import { RBL } from '../../theme/RokLocalize';
+import {
+  getRokHandBackHost,
+  getRokInlineWebHost,
+  IRokAvatarHost,
+  registerRokComponentHosts
+} from '../../state/RokComponentHostBridge';
+import { RokUiStateV2 } from '../../state/RokUiStateV2';
+import { RBL, RokLocaleManager } from '../../theme/RokLocalize';
 import { RokAvatar } from '../../components/common/RokAvatar';
+import { normalizeAvatarStyle } from '../../components/common/RokBotAvatarData';
 import { RokIcon } from '../../components/common/RokIcon';
 import { SharedFileMeta } from './RokShareExtensionAbility';
+
+class ShareExtensionAvatarHost implements IRokAvatarHost {
+  private readonly getRosterFn: () => Array<RokAgentSummary>;
+  private readonly getProfileFn: () => UserProfileData;
+
+  constructor(getRosterFn: () => Array<RokAgentSummary>, getProfileFn: () => UserProfileData) {
+    this.getRosterFn = getRosterFn;
+    this.getProfileFn = getProfileFn;
+  }
+
+  getAgents(): Array<RokAgentSummary> { return this.getRosterFn(); }
+  getProfile(): UserProfileData { return this.getProfileFn(); }
+  getAgentAvatarState(_agentId: string): string { return 'idle'; }
+  getAgentPokeStartSec(_agentId: string): number { return -10.0; }
+  triggerAgentPoke(_agentId: string, _happyDurationMs?: number): void {}
+}
 
 function resolveSharedFileName(item: SharedFileMeta, index: number): string {
   try {
@@ -50,12 +74,29 @@ struct ShareTargetPage {
 
   @Local agents: Array<RokAgentSummary> = [];
   @Local selectedAgentId: string = '';
+  @Local avatarStyle: string = 'chassis';
+  @Local userProfile: UserProfileData = {
+    userName: 'U',
+    hostName: '',
+    avatarStyle: 'chassis',
+    avatarDataUrl: ''
+  };
+  @Local rosterRev: number = 0;
   @Local noteText: string = '';
   @Local sending: boolean = false;
   @Local statusMessage: string = '';
   @Local shareLocked: boolean = false;
+  @Local private ui: RokUiStateV2 = RokUiStateV2.connect();
 
   aboutToAppear(): void {
+    registerRokComponentHosts(
+      new ShareExtensionAvatarHost(
+        (): Array<RokAgentSummary> => this.agents,
+        (): UserProfileData => this.userProfile
+      ),
+      getRokHandBackHost(),
+      getRokInlineWebHost()
+    );
     const storage = this.getUIContext().getSharedLocalStorage();
     if (storage) {
       this.sharedItems = storage.get<Array<SharedFileMeta>>('sharedItems') ?? [];
@@ -65,8 +106,8 @@ struct ShareTargetPage {
     void this.initShareTarget();
   }
 
-  private hostContext(): common.Context {
-    return this.getUIContext().getHostContext() as common.Context;
+  private hostContext(): common.ExtensionContext {
+    return this.getUIContext().getHostContext() as common.ExtensionContext;
   }
 
   private closeExtension(): void {
@@ -79,9 +120,25 @@ struct ShareTargetPage {
 
   private async initShareTarget(): Promise<void> {
     try {
+      const ctx = this.hostContext();
       const core = getRokCore();
-      await core.initExtension(this.hostContext());
+      await core.initExtension(ctx);
+      await core.refreshExtensionState(ctx);
       const settings = await core.loadAppSettings();
+      const normalizedStyle = normalizeAvatarStyle(settings.avatarStyle);
+      this.avatarStyle = normalizedStyle;
+      this.userProfile = {
+        userName: this.userProfile.userName,
+        hostName: this.userProfile.hostName,
+        avatarStyle: normalizedStyle,
+        avatarDataUrl: this.userProfile.avatarDataUrl
+      };
+      this.ui.systemColorDark = ctx.config?.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+      this.ui.themeMode = settings.themeMode;
+      this.ui.avatarStyle = normalizedStyle;
+      this.ui.appLanguage = settings.language;
+      this.ui.recomputeEffectiveDark();
+      RokLocaleManager.setLanguageMode(settings.language);
       if (settings.biometricLockEnabled && !this.shareLocked) {
         this.shareLocked = true;
         return;
@@ -96,8 +153,22 @@ struct ShareTargetPage {
     try {
       const core = getRokCore();
       await core.ensureTransportReady();
-      this.agents = await core.listAgents();
-      if (this.agents.length > 0) {
+      const fetchedAgents = await core.listAgents();
+      try {
+        const prof = await core.getUserProfile();
+        this.userProfile = {
+          userName: prof.userName,
+          hostName: prof.hostName,
+          avatarStyle: this.avatarStyle,
+          avatarDataUrl: prof.avatarDataUrl
+        };
+      } catch {
+        // Keep fallback user monogram if profile RPC is unavailable
+      }
+      this.agents = fetchedAgents;
+      this.rosterRev += 1;
+      this.ui.agentsRev += 1;
+      if (this.agents.length > 0 && this.selectedAgentId.length === 0) {
         this.selectedAgentId = this.agents[0].id;
       }
     } catch {
@@ -208,8 +279,14 @@ struct ShareTargetPage {
                   avatarColor: ri.item.avatarColor,
                   avatarShape: ri.item.avatarShape,
                   avatarDataUrl: ri.item.avatarDataUrl,
+                  avatarUrl: ri.item.avatarUrl,
+                  styleOverride: this.avatarStyle,
                   isGroup: ri.item.isGroup,
                   memberIds: ri.item.memberIds,
+                  rosterAgents: this.agents,
+                  userDisplayName: this.userProfile.userName || this.userProfile.hostName,
+                  userAvatarDataUrl: this.userProfile.avatarDataUrl,
+                  hideStatusBadge: true,
                   avatarSize: 36
                 })
                 Text(ri.item.name)
@@ -229,7 +306,7 @@ struct ShareTargetPage {
               .onClick(() => { this.selectedAgentId = ri.item.id; })
             }
           })
-          .key((ag: RokAgentSummary) => ag.id)
+          .key((ag: RokAgentSummary) => ag.id + ':' + this.avatarStyle + ':' + String(this.rosterRev) + ':' + (this.ui.effectiveDark ? 'd' : 'l'))
           .virtualScroll({
             totalCount: this.agents.length,
             reusable: true,

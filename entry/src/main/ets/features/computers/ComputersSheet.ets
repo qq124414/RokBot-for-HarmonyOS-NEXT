@@ -1,6 +1,14 @@
 import { webview } from '@kit.ArkWeb';
-import { BoxHandoffView, ConnectedComputerItem, ForeverBoxStatus } from '@rokbot/core';
+import {
+  BoxHandoffView,
+  ConnectedComputerItem,
+  ExecutionBoxCatalogItem,
+  ExecutionBoxesState,
+  ForeverBoxStatus
+} from '@rokbot/core';
+import { RokChoiceOption, RokChoiceSheet } from '../../components/common/RokChoiceSheet';
 import { RokHandBackButton } from '../../components/common/RokHandBackButton';
+import { ConnectionSpeedtestCard } from '../diagnostics/ConnectionSpeedtestCard';
 import { RokAppStore } from '../../state/RokAppStore';
 import { RokRouteDestination, RokWorkspaceController } from '../../state/RokWorkspaceController';
 import { RokUiStateV2 } from '../../state/RokUiStateV2';
@@ -8,6 +16,8 @@ import { RBL } from '../../theme/RokLocalize';
 import { RokHarmonyEffects } from '../../theme/RokHarmonyEffects';
 import { RokColor } from '../../theme/RokTheme';
 import { RokIcon } from '../../components/common/RokIcon';
+import { RokPageHeader } from '../../components/common/RokPageHeader';
+import { RokCircleIconButton, RokStatusBadge } from '../../components/common/RokSurfaceKit';
 
 interface VncShortcutKey {
   id: string;
@@ -44,28 +54,6 @@ struct ComputersRouteView {
   }
 }
 
-@ComponentV2
-struct StageIconButton {
-  @Param symbolRes: Resource = $r('sys.symbol.xmark');
-  @Param highlighted: boolean = false;
-  @Event onTap: () => void = () => {};
-
-  build() {
-    Row() {
-      SymbolGlyph(this.symbolRes)
-        .fontSize(16)
-        .fontColor([this.highlighted ? RokColor.blueAccent : RokColor.textPrimary])
-    }
-    .width(34)
-    .height(34)
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor(this.highlighted ? RokColor.accentSoft : RokColor.stageButton)
-    .borderRadius(17)
-    .clickEffect(RokHarmonyEffects.tactileLight())
-    .onClick(() => this.onTap())
-  }
-}
-
 @ComponentV2({ freezeWhenInactive: true })
 export struct ComputersSheet {
   @Param agentId: string = '';
@@ -89,6 +77,14 @@ export struct ComputersSheet {
   @Local showShortcutBar: boolean = true;
   @Local statusNotice: string = '';
   @Local renewingTicket: boolean = false;
+  @Local boxPickerOpen: boolean = false;
+  @Local switchingBox: boolean = false;
+  @Local boxesState: ExecutionBoxesState = {
+    available: false,
+    defaultBoxId: '',
+    boundExecutionBoxId: 'default',
+    boxes: []
+  };
 
   private get avoidTopVp(): number { return this.ui.avoidTopVp; }
   private get avoidBottomVp(): number { return this.ui.avoidBottomVp; }
@@ -156,7 +152,146 @@ export struct ComputersSheet {
   }
 
   private isNoBoxMode(): boolean {
-    return this.boxStatus.mode === 'none' || this.boxStatus.boxId === 'none';
+    return this.boxStatus.mode === 'none' || this.boxStatus.boxId === 'none' ||
+      this.boxesState.boundExecutionBoxId === 'none';
+  }
+
+  private resolvedCatalogBox(): ExecutionBoxCatalogItem | null {
+    const bound = this.boxesState.boundExecutionBoxId;
+    const targetId = bound === 'default' || bound.length === 0
+      ? (this.boxStatus.boxId ?? this.boxesState.defaultBoxId)
+      : bound;
+    if (targetId.length === 0 || targetId === 'none') {
+      return null;
+    }
+    for (let i = 0; i < this.boxesState.boxes.length; i++) {
+      if (this.boxesState.boxes[i].id === targetId) {
+        return this.boxesState.boxes[i];
+      }
+    }
+    return null;
+  }
+
+  private isInstaboxCooling(): boolean {
+    if (this.boxStatus.isCooling === true) {
+      return true;
+    }
+    const cat = this.resolvedCatalogBox();
+    if (cat !== null && cat.isCooling) {
+      return true;
+    }
+    const errText = (this.boxStatus.error ?? '') + ' ' + (cat !== null ? cat.lastError : '');
+    return /冷却中|machine_cooldown|E_INSTABOX_MACHINE_COOLDOWN/i.test(errText);
+  }
+
+  private instaboxCoolingDesc(): string {
+    const cat = this.resolvedCatalogBox();
+    const sec = (this.boxStatus.retryAfterSeconds ?? 0) > 0
+      ? (this.boxStatus.retryAfterSeconds ?? 0)
+      : (cat !== null ? cat.retryAfterSeconds : 0);
+    if (sec > 0) {
+      return RBL($r('app.string.b4_instabox_cooling_retry_sec_fmt'), String(sec));
+    }
+    const at = (this.boxStatus.retryAt ?? '').trim().length > 0
+      ? (this.boxStatus.retryAt ?? '').trim()
+      : (cat !== null ? cat.retryAt.trim() : '');
+    if (at.length > 0) {
+      return RBL($r('app.string.b4_instabox_cooling_retry_at_fmt'), at);
+    }
+    if (cat !== null && cat.lastError.trim().length > 0) {
+      return cat.lastError.trim();
+    }
+    return RBL($r('app.string.b4_instabox_cooling_generic_desc'));
+  }
+
+  private executionBoxBindingSummary(): string {
+    const bound = this.boxesState.boundExecutionBoxId;
+    if (bound === 'none' || this.isNoBoxMode()) {
+      return RBL($r('app.string.no_box_mode_title'));
+    }
+    if (bound === 'default' || bound.length === 0) {
+      for (let i = 0; i < this.boxesState.boxes.length; i++) {
+        if (this.boxesState.boxes[i].id === this.boxesState.defaultBoxId) {
+          return RBL($r('app.string.b4_exec_box_follow_default_fmt'), this.boxesState.boxes[i].name);
+        }
+      }
+      return RBL($r('app.string.b4_exec_box_follow_default'));
+    }
+    for (let i = 0; i < this.boxesState.boxes.length; i++) {
+      if (this.boxesState.boxes[i].id === bound) {
+        return this.boxesState.boxes[i].name + ' (' + this.boxesState.boxes[i].kind.toUpperCase() + ')';
+      }
+    }
+    return bound;
+  }
+
+  private buildExecutionBoxOptions(): Array<RokChoiceOption> {
+    const opts: Array<RokChoiceOption> = [];
+    let defaultName = '';
+    for (let i = 0; i < this.boxesState.boxes.length; i++) {
+      if (this.boxesState.boxes[i].id === this.boxesState.defaultBoxId) {
+        defaultName = this.boxesState.boxes[i].name;
+        break;
+      }
+    }
+    opts.push({
+      id: 'default',
+      title: defaultName.length > 0
+        ? RBL($r('app.string.b4_exec_box_follow_default_fmt'), defaultName)
+        : RBL($r('app.string.b4_exec_box_follow_default')),
+      subtitle: RBL($r('app.string.managed_by_host'))
+    });
+    for (let i = 0; i < this.boxesState.boxes.length; i++) {
+      const b = this.boxesState.boxes[i];
+      opts.push({
+        id: b.id,
+        title: b.name,
+        subtitle: b.lastError.length > 0 ? b.lastError : b.kind.toUpperCase(),
+        badgeText: b.isCooling ? 'COOLING' : b.kind.toUpperCase()
+      });
+    }
+    opts.push({
+      id: 'none',
+      title: RBL($r('app.string.no_box_mode_title')),
+      subtitle: RBL($r('app.string.no_box_mode_desc')),
+      badgeText: 'NO-BOX'
+    });
+    return opts;
+  }
+
+  private async handleSelectExecutionBox(nextBoxId: string): Promise<void> {
+    const targetId = this.effectiveAgentId();
+    if (targetId.length === 0 || this.switchingBox) {
+      return;
+    }
+    this.switchingBox = true;
+    try {
+      const core = this.store.requireCore();
+      this.boxesState = await core.setBotExecutionBox(targetId, nextBoxId);
+      RokHarmonyEffects.hapticSuccess();
+      RokHarmonyEffects.showSnackBar(this.getUIContext(), RBL($r('app.string.b4_exec_box_saved_toast')));
+      await this.reloadAll(false, true);
+    } catch {
+      RokHarmonyEffects.showSnackBar(this.getUIContext(), RBL($r('app.string.b4_exec_box_save_failed_toast')), true);
+    }
+    this.switchingBox = false;
+  }
+
+  @Builder
+  private buildBoxChoiceSheet(): void {
+    RokChoiceSheet({
+      multiSelect: false,
+      options: this.buildExecutionBoxOptions(),
+      selectedIds: [this.boxesState.boundExecutionBoxId || 'default'],
+      onSelectSingle: (picked: string) => {
+        this.boxPickerOpen = false;
+        void this.handleSelectExecutionBox(picked);
+      },
+      onConfirmMulti: () => {},
+      onClose: () => {
+        this.boxPickerOpen = false;
+      }
+    })
   }
 
   private boundBoxTitle(): string {
@@ -310,6 +445,11 @@ export struct ComputersSheet {
         this.loadFailed = true;
       }
       if (targetId.length > 0) {
+        void core.getExecutionBoxesState(targetId).then((st: ExecutionBoxesState): void => {
+          if (this.appeared) {
+            this.boxesState = st;
+          }
+        }).catch((): void => {});
         const shouldEnsure = openViewerWhenReady || this.pendingHandoff() !== undefined;
         this.boxStatus = await core.getForeverBoxViewer(targetId, shouldEnsure);
         this.store.ingestBoxStatus(targetId, this.boxStatus);
@@ -400,8 +540,12 @@ export struct ComputersSheet {
     Column() {
       // iOS RBCanvasStage-aligned 44vp compact stage bar
       Row({ space: 6 }) {
-        StageIconButton({
+        RokCircleIconButton({
           symbolRes: $r('sys.symbol.chevron_left'),
+          buttonSize: 34,
+          iconSize: 16,
+          bgColor: RokColor.stageButton,
+          strokeColor: Color.Transparent,
           onTap: () => {
             this.viewerOpen = false;
           }
@@ -443,23 +587,35 @@ export struct ComputersSheet {
         .backgroundColor('#1F16A34A')
         .borderRadius(99)
 
-        StageIconButton({
+        RokCircleIconButton({
           symbolRes: $r('sys.symbol.keyboard'),
+          buttonSize: 34,
+          iconSize: 16,
+          bgColor: this.showShortcutBar ? RokColor.accentSoft : RokColor.stageButton,
+          strokeColor: Color.Transparent,
           highlighted: this.showShortcutBar,
           onTap: () => {
             this.showShortcutBar = !this.showShortcutBar;
           }
         })
 
-        StageIconButton({
+        RokCircleIconButton({
           symbolRes: $r('sys.symbol.arrow_clockwise'),
+          buttonSize: 34,
+          iconSize: 16,
+          bgColor: RokColor.stageButton,
+          strokeColor: Color.Transparent,
           onTap: () => {
             this.refreshLiveViewer();
           }
         })
 
-        StageIconButton({
+        RokCircleIconButton({
           symbolRes: $r('sys.symbol.xmark'),
+          buttonSize: 34,
+          iconSize: 16,
+          bgColor: RokColor.stageButton,
+          strokeColor: Color.Transparent,
           onTap: () => {
             this.onClose();
           }
@@ -605,55 +761,22 @@ export struct ComputersSheet {
     } else {
       // iOS RBComputers.m UITableViewStyleInsetGrouped + UIRefreshControl layout
       Column() {
-        // Navigation Bar aligned with iOS RBComputersController
-        Stack({ alignContent: Alignment.Center }) {
-          Text(RBL($r('app.string.bot_computer')))
-            .fontSize(17)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(RokColor.textPrimary)
-            .maxLines(1)
-
-          Row() {
-            Row() {
-              SymbolGlyph($r('sys.symbol.xmark'))
-                .fontSize(16)
-                .fontColor([RokColor.textPrimary])
-            }
-            .width(34)
-            .height(34)
-            .justifyContent(FlexAlign.Center)
-            .backgroundColor(RokColor.groupedFill)
-            .borderRadius(17)
-            .clickEffect(RokHarmonyEffects.tactileLight())
-            .onClick(() => this.onClose())
-
-            Blank()
-
-            Row() {
-              SymbolGlyph($r('sys.symbol.arrow_clockwise'))
-                .fontSize(16)
-                .fontColor([RokColor.textPrimary])
-            }
-            .width(34)
-            .height(34)
-            .justifyContent(FlexAlign.Center)
-            .backgroundColor(RokColor.groupedFill)
-            .borderRadius(17)
-            .clickEffect(RokHarmonyEffects.tactileLight())
-            .onClick(() => {
+        RokPageHeader({
+          title: RBL($r('app.string.bot_computer')),
+          bottomPadding: 10,
+          onBack: () => this.onClose()
+        }) {
+          RokCircleIconButton({
+            iconName: 'refresh',
+            buttonSize: 36,
+            iconSize: 16,
+            loading: this.refreshing,
+            onTap: () => {
               this.refreshing = true;
               void this.reloadAll(false, true);
-            })
-          }
-          .width('100%')
+            }
+          })
         }
-        .width('100%')
-        .padding({
-          left: 16,
-          right: 16,
-          top: Math.max(10, this.avoidTopVp + 6),
-          bottom: 10
-        })
 
         Refresh({ refreshing: this.refreshing }) {
           Scroll() {
@@ -822,13 +945,7 @@ export struct ComputersSheet {
                     .layoutWeight(1)
 
                     if (this.isNoBoxMode()) {
-                      Text('No-Box')
-                        .fontSize(12)
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(RokColor.textSecondary)
-                        .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                        .backgroundColor(RokColor.groupedFill)
-                        .borderRadius(99)
+                      RokStatusBadge({ text: 'No-Box', tone: 'neutral', compact: true })
                     } else if (this.startingBox) {
                       Row({ space: 6 }) {
                         LoadingProgress()
@@ -842,20 +959,13 @@ export struct ComputersSheet {
                     } else if (this.effectiveAgentId().length > 0) {
                       Row({ space: 6 }) {
                         if (this.boxStatus.running || this.activeViewerUrl().length > 0) {
-                          Row({ space: 4 }) {
-                            Row()
-                              .width(6)
-                              .height(6)
-                              .borderRadius(3)
-                              .backgroundColor('#16A34A')
-                            Text(RBL($r('app.string.running')))
-                              .fontSize(12)
-                              .fontWeight(FontWeight.Medium)
-                              .fontColor('#16A34A')
-                          }
-                          .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                          .backgroundColor('#1A16A34A')
-                          .borderRadius(99)
+                          RokStatusBadge({
+                            text: RBL($r('app.string.running')),
+                            iconName: 'bolt',
+                            tone: 'success',
+                            pulse: true,
+                            compact: true
+                          })
                         } else {
                           Text(RBL($r('app.string.open')))
                             .fontSize(14)
@@ -881,7 +991,84 @@ export struct ComputersSheet {
                 .borderRadius(12)
                 .clip(true)
 
-                if (this.boxStatus.httpCode === 503) {
+                if (this.effectiveAgentId().length > 0 && (this.boxesState.available || this.store.canConfigureModels())) {
+                  Column() {
+                    Row({ space: 12 }) {
+                      RokIcon({ name: 'layers', iconSize: 19, color: RokColor.textSecondary })
+                      Column({ space: 2 }) {
+                        Text(RBL($r('app.string.b4_exec_box_section')))
+                          .fontSize(12)
+                          .fontColor(RokColor.textSecondary)
+                        Text(this.executionBoxBindingSummary())
+                          .fontSize(15)
+                          .fontColor(RokColor.textPrimary)
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      }
+                      .alignItems(HorizontalAlign.Start)
+                      .layoutWeight(1)
+
+                      if (this.switchingBox) {
+                        LoadingProgress().width(16).height(16).color(RokColor.blueAccent)
+                      } else if (this.store.canConfigureModels()) {
+                        SymbolGlyph($r('sys.symbol.chevron_right'))
+                          .fontSize(14)
+                          .fontColor([RokColor.textTertiary])
+                      }
+                    }
+                    .width('100%')
+                    .constraintSize({ minHeight: 54 })
+                    .padding({ left: 16, right: 14, top: 10, bottom: 10 })
+                    .clickEffect(this.store.canConfigureModels() ? RokHarmonyEffects.tactileLight() : null)
+                    .onClick(() => {
+                      if (this.store.canConfigureModels()) {
+                        RokHarmonyEffects.hapticTap();
+                        this.boxPickerOpen = true;
+                      }
+                    })
+                  }
+                  .width('100%')
+                  .backgroundColor(RokColor.groupedCard)
+                  .borderRadius(12)
+                  .clip(true)
+                }
+
+                if (this.isInstaboxCooling()) {
+                  Column({ space: 8 }) {
+                    Row({ space: 8 }) {
+                      SymbolGlyph($r('sys.symbol.clock_fill'))
+                        .fontSize(16)
+                        .fontColor([RokColor.blueAccent])
+                        .symbolEffect(new PulseSymbolEffect(), true)
+                      Text(RBL($r('app.string.b4_instabox_cooling_title')))
+                        .fontSize(13.5)
+                        .fontWeight(FontWeight.Bold)
+                        .fontColor(RokColor.textPrimary)
+                        .layoutWeight(1)
+                      RokCircleIconButton({
+                        iconName: 'refresh',
+                        buttonSize: 30,
+                        iconSize: 14,
+                        bgColor: RokColor.groupedFill,
+                        strokeColor: Color.Transparent,
+                        onTap: () => {
+                          void this.reloadAll(false, true);
+                        }
+                      })
+                    }
+                    Text(this.instaboxCoolingDesc())
+                      .fontSize(12.5)
+                      .fontColor(RokColor.textSecondary)
+                      .lineHeight(18)
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .width('100%')
+                  .padding(12)
+                  .backgroundColor(RokColor.groupedCard)
+                  .borderRadius(12)
+                  .border({ width: 0.8, color: RokColor.blueAccent })
+                  .transition(RokHarmonyEffects.inlineCardTransition())
+                } else if (this.boxStatus.httpCode === 503) {
                   Column({ space: 8 }) {
                     Row({ space: 8 }) {
                       SymbolGlyph($r('sys.symbol.exclamationmark_triangle_fill'))
@@ -892,19 +1079,15 @@ export struct ComputersSheet {
                         .fontWeight(FontWeight.Bold)
                         .fontColor(RokColor.textPrimary)
                         .layoutWeight(1)
-                      Row() {
-                        SymbolGlyph($r('sys.symbol.arrow_clockwise'))
-                          .fontSize(14)
-                          .fontColor([RokColor.textPrimary])
-                      }
-                      .width(28)
-                      .height(28)
-                      .justifyContent(FlexAlign.Center)
-                      .backgroundColor(RokColor.groupedFill)
-                      .borderRadius(14)
-                      .clickEffect(RokHarmonyEffects.tactileLight())
-                      .onClick(() => {
-                        void this.reloadAll(true, true);
+                      RokCircleIconButton({
+                        iconName: 'refresh',
+                        buttonSize: 30,
+                        iconSize: 14,
+                        bgColor: RokColor.groupedFill,
+                        strokeColor: Color.Transparent,
+                        onTap: () => {
+                          void this.reloadAll(true, true);
+                        }
                       })
                     }
                     if (this.statusNotice.length > 0) {
@@ -920,6 +1103,7 @@ export struct ComputersSheet {
                   .backgroundColor(RokColor.groupedCard)
                   .borderRadius(12)
                   .border({ width: 0.8, color: RokColor.warning })
+                  .transition(RokHarmonyEffects.inlineCardTransition())
                 } else if (this.statusNotice.length > 0) {
                   Text(this.statusNotice)
                     .fontSize(12)
@@ -930,6 +1114,9 @@ export struct ComputersSheet {
               }
               .alignItems(HorizontalAlign.Start)
               .width('100%')
+
+              // Section 3: Host Connection Speedtest (/local/speedtest/*)
+              ConnectionSpeedtestCard()
             }
             .width('100%')
             .padding({
@@ -956,6 +1143,19 @@ export struct ComputersSheet {
       .height('100%')
       .backgroundColor(RokColor.groupedBg)
       .expandSafeArea([SafeAreaType.SYSTEM, SafeAreaType.CUTOUT], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      .bindSheet(this.boxPickerOpen, this.buildBoxChoiceSheet(), {
+        height: SheetSize.MEDIUM,
+        dragBar: true,
+        showClose: true,
+        title: {
+          title: RBL($r('app.string.b4_exec_box_switch_title'))
+        },
+        preferType: SheetType.CENTER,
+        backgroundColor: RokColor.bgSecondary,
+        onDisappear: () => {
+          this.boxPickerOpen = false;
+        }
+      })
     }
   }
 }

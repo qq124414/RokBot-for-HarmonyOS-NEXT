@@ -4,7 +4,8 @@ import { util } from '@kit.ArkTS';
 import { CustomPhraseItem, ModelCatalogItem, ModelConfigState, ModelSaveResult, ModelTestResult, SuggestionCandidate, SuggestionSettings, SuggestionsFetchResult } from '../types/RokTypes';
 import { HostHttp, HostError } from '../network/HostHttp';
 import { Fields, argument, fields, flag, list, messageOf, num, str, strings } from './Wire';
-import { modelBody, modelState } from './ModelProtocol';
+import { memberModelBody, modelBody, modelState } from './ModelProtocol';
+import { parseModelReloadStatus } from './TenantAndReloadProtocol';
 import { habitMatches } from './ConversationProtocol';
 
 export function isAssistantOfferPhrase(raw: string): boolean {
@@ -33,15 +34,31 @@ export class ModelSuggestionApi implements IRokModelSuggestionServices {
   resetModels(): void { this.previous = fields(); this.migrated = false; }
   async getModelConfig(): Promise<ModelConfigState> {
     const response = fields(await this.http.json('/local/model'));
-    this.previous = fields(response['config']); this.migrated = flag(response['routingMigrated']); return modelState(this.previous);
+    this.previous = fields(response['config']); this.migrated = flag(response['routingMigrated']);
+    const state = modelState(this.previous);
+    state.scope = str(response['scope'], 'host');
+    state.hostDefaultPrimaryProfileId = str(fields(response['hostDefaultRoute'])['profileId']);
+    state.reload = parseModelReloadStatus(response['reload']);
+    return state;
   }
   async saveModelConfig(state: ModelConfigState, adminPassword: string): Promise<ModelSaveResult> {
     const result: ModelSaveResult = { ok: false, requiresAdminPassword: false, error: '' };
     try {
-      const body = modelBody(state, this.previous, this.migrated);
+      const body = state.scope === 'member'
+        ? memberModelBody(state, this.previous)
+        : modelBody(state, this.previous, this.migrated);
       const response = fields(await this.http.json('/local/model', http.RequestMethod.PUT, body, 30000, adminPassword));
       result.ok = flag(response['ok']); result.error = str(response['error']);
+      result.reload = parseModelReloadStatus(response['reload']);
       if (result.ok) { this.previous = fields(response['config']); this.migrated = false; }
+    } catch (error) { modelRequestError(result, error as Error); }
+    return result;
+  }
+  async forceReloadModelConfig(adminPassword: string = ''): Promise<ModelSaveResult> {
+    const result: ModelSaveResult = { ok: false, requiresAdminPassword: false, error: '' };
+    try {
+      const res = fields(await this.http.json('/local/model/reload/force', http.RequestMethod.POST, fields(), 30000, adminPassword));
+      result.ok = flag(res['ok'], true); result.error = str(res['error']); result.reload = parseModelReloadStatus(res['reload']);
     } catch (error) { modelRequestError(result, error as Error); }
     return result;
   }

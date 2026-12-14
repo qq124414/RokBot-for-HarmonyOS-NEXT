@@ -53,8 +53,11 @@ struct WidgetCard {
             style: {
               badgeSize: 16,
               fontSize: 10,
-              badgeColor: $r('app.color.rok_accent'),
-              color: $r('app.color.rok_accent_text')
+              fontWeight: FontWeight.Bold,
+              badgeColor: $r('app.color.rok_blue_accent'),
+              color: '#FFFFFF',
+              borderWidth: 0,
+              borderColor: Color.Transparent
             }
           }) {
             Row().width(16).height(16)

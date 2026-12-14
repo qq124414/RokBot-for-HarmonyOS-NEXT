@@ -1,5 +1,13 @@
 import {
+  AgentRun,
+  AgentRunStep,
+  AgentTaskProgressSnapshot,
+  extractToolActivityLabels,
+  humanizeTaskActivity,
+  isBookkeepingActivity,
   RokAgentSummary,
+  runDisplayTitle,
+  stripInlineMarkdown,
   TranscriptEntry,
   TransportState
 } from '@rokbot/core';
@@ -20,9 +28,38 @@ export interface LiveCapsuleSnapshot {
   accentHex: string;
 }
 
+/**
+ * A Host that reports runs: while the run is going (in front or in the background), the Live View
+ * shows its real to-do progress (plan, else the batch's tracked tasks) instead of the phase estimate. Waiting / error / done keep their own text.
+ */
+export function applyRunPlanToCapsule(
+  snap: LiveCapsuleSnapshot,
+  run: AgentRun | null,
+  steps: Array<AgentRunStep>
+): LiveCapsuleSnapshot {
+  if (run === null || (run.state !== 'running' && run.state !== 'background') ||
+    snap.mood === 'waiting' || snap.mood === 'error' || snap.mood === 'happy') {
+    return snap;
+  }
+  if (run.source === 'routine') {
+    snap.tag = RBL($r('app.string.routine'));
+  }
+  const total = steps.length;
+  if (total === 0) {
+    return snap;
+  }
+  const done = steps.filter((step: AgentRunStep): boolean => step.status === 'completed').length;
+  const current = steps.find((step: AgentRunStep): boolean => step.status === 'in_progress');
+  const label = current !== undefined ? stripInlineMarkdown(current.title).trim() : runDisplayTitle(run);
+  snap.progress = Math.max(4, Math.round(done * 100 / total));
+  snap.detail = `${done}/${total}` + (label.length > 0 ? ` · ${label}` : '');
+  return snap;
+}
+
 export class RokMoodAndCapsuleEngine {
   readonly activityByAgent: Map<string, string> = new Map<string, string>();
   readonly activityLabelByAgent: Map<string, string> = new Map<string, string>();
+  readonly liveToolStepsByAgent: Map<string, Array<string>> = new Map<string, Array<string>>();
   readonly pendingTurnUntilByAgent: Map<string, number> = new Map<string, number>();
   readonly happyUntilByAgent: Map<string, number> = new Map<string, number>();
   readonly completedUntilByAgent: Map<string, number> = new Map<string, number>();
@@ -37,11 +74,74 @@ export class RokMoodAndCapsuleEngine {
     }
     this.activityByAgent.clear();
     this.activityLabelByAgent.clear();
+    this.liveToolStepsByAgent.clear();
     this.pendingTurnUntilByAgent.clear();
     this.happyUntilByAgent.clear();
     this.completedUntilByAgent.clear();
     this.errorUntilByAgent.clear();
     this.pokeAtMsByAgent.clear();
+  }
+
+  recordLiveToolStep(agentId: string, rawLabel: string): void {
+    const cleanRaw = rawLabel.trim();
+    if (agentId.length === 0 || cleanRaw.length === 0 || isBookkeepingActivity(cleanRaw)) {
+      return;
+    }
+    const label = humanizeTaskActivity(cleanRaw, true);
+    if (label.length === 0) {
+      return;
+    }
+    this.activityLabelByAgent.set(agentId, label);
+    const prev = this.liveToolStepsByAgent.get(agentId) ?? [];
+    if (prev.length > 0 && prev[prev.length - 1] === label) {
+      return;
+    }
+    const next = prev.slice();
+    next.push(label);
+    this.liveToolStepsByAgent.set(agentId, next.length > 8 ? next.slice(next.length - 8) : next);
+  }
+
+  ingestToolCallsFromTaskSnapshot(agentId: string, snapshot: AgentTaskProgressSnapshot | null): boolean {
+    if (agentId.length === 0 || snapshot === null) {
+      return false;
+    }
+    if (!snapshot.isRunning) {
+      const had = this.liveToolStepsByAgent.has(agentId);
+      this.liveToolStepsByAgent.delete(agentId);
+      return had;
+    }
+    const labels = extractToolActivityLabels(snapshot.activity, true, 8);
+    if (labels.length === 0) {
+      return false;
+    }
+    const prev = this.liveToolStepsByAgent.get(agentId) ?? [];
+    const merged: Array<string> = prev.slice();
+    let changed = false;
+    for (let i = 0; i < labels.length; i++) {
+      const lbl = labels[i];
+      if (merged.length === 0 || merged[merged.length - 1] !== lbl) {
+        if (!merged.includes(lbl)) {
+          merged.push(lbl);
+          changed = true;
+        }
+      }
+    }
+    const trimmed = merged.length > 8 ? merged.slice(merged.length - 8) : merged;
+    this.liveToolStepsByAgent.set(agentId, trimmed);
+    const latest = trimmed[trimmed.length - 1];
+    if (latest.length > 0 && this.activityLabelByAgent.get(agentId) !== latest) {
+      this.activityLabelByAgent.set(agentId, latest);
+      changed = true;
+    }
+    return changed;
+  }
+
+  getLiveToolSteps(agentId: string): Array<string> {
+    return this.liveToolStepsByAgent.get(agentId) ?? [];
+  }
+
+  clearLiveToolSteps(agentId: string): void {
+    this.liveToolStepsByAgent.delete(agentId);
   }
 
   scheduleMoodExpiry(delayMs: number, onExpired: () => void): void {

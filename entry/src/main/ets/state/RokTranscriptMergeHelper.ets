@@ -1,8 +1,12 @@
 import {
   attachmentMime,
+  cloneEntry,
+  IRokCoreServices,
   RokAgentSummary,
   TranscriptAttachment,
-  TranscriptEntry
+  TranscriptEntry,
+  VoiceCallRecord,
+  VoiceCallTurnItem
 } from '@rokbot/core';
 import {
   normalizeMarkdownPreviewLine,
@@ -44,6 +48,16 @@ export function formatEntrySummaryPreviewText(entry: TranscriptEntry): string {
       (entry.cardTitle ?? '').trim() ||
       (entry.boxInstruction ?? '').trim() ||
       (entry.secretLabel ?? '').trim();
+  }
+  if (raw.length === 0 && entry.cardKind === 'voice-call') {
+    const durMs = entry.voiceCallDurationMs ?? 0;
+    const label = RBL($r('app.string.b2_voice_call_card_title'));
+    if (durMs > 0) {
+      const s = Math.max(0, Math.round(durMs / 1000));
+      const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60); const r = s % 60;
+      const mm = (m < 10 ? '0' : '') + String(m); const ss = (r < 10 ? '0' : '') + String(r);
+      raw = label + ' ' + (h > 0 ? (String(h) + ':' + mm + ':' + ss) : (mm + ':' + ss));
+    } else { raw = label; }
   }
   if (raw.length === 0 && entry.attachments.length > 0) {
     const first = entry.attachments[0];
@@ -210,6 +224,28 @@ export function stampTranscriptEntriesRenderKeys(
   return out;
 }
 
+function cloneVoiceTurns(turns: Array<VoiceCallTurnItem>): Array<VoiceCallTurnItem> {
+  return turns.map((t: VoiceCallTurnItem): VoiceCallTurnItem => {
+    const copy: VoiceCallTurnItem = { id: t.id, speaker: t.speaker, text: t.text, atMs: t.atMs };
+    return copy;
+  });
+}
+
+export function mergePreservedVoiceCallState(entry: TranscriptEntry, prev: TranscriptEntry): void {
+  if (entry.cardKind !== 'voice-call' || prev.cardKind !== 'voice-call') return;
+  const prevCallId = (prev.voiceCallId ?? '').trim();
+  const nextCallId = (entry.voiceCallId ?? '').trim();
+  if (nextCallId.length === 0 && prevCallId.length > 0) entry.voiceCallId = prevCallId;
+  if (prevCallId.length === 0 || (nextCallId.length > 0 && prevCallId !== nextCallId)) return;
+  if ((entry.voiceCallDurationMs ?? 0) <= 0 && (prev.voiceCallDurationMs ?? 0) > 0) entry.voiceCallDurationMs = prev.voiceCallDurationMs;
+  if ((entry.voiceCallEnding ?? '').length === 0 && (prev.voiceCallEnding ?? '').length > 0) entry.voiceCallEnding = prev.voiceCallEnding;
+  if ((entry.voiceCallTurns === undefined || entry.voiceCallTurns.length === 0) && prev.voiceCallTurns !== undefined && prev.voiceCallTurns.length > 0) {
+    entry.voiceCallTurns = cloneVoiceTurns(prev.voiceCallTurns);
+  }
+  if ((entry.cardTitle ?? '').length === 0 && (prev.cardTitle ?? '').length > 0) entry.cardTitle = prev.cardTitle;
+  if ((entry.cardMeta ?? '').length === 0 && (prev.cardMeta ?? '').length > 0) entry.cardMeta = prev.cardMeta;
+}
+
 export function isSameTranscriptEntryState(a: TranscriptEntry, b: TranscriptEntry): boolean {
   if (a.id !== b.id || a.seq !== b.seq || a.role !== b.role || a.status !== b.status ||
     a.streaming !== b.streaming || a.text !== b.text || a.reasoningText !== b.reasoningText ||
@@ -217,6 +253,10 @@ export function isSameTranscriptEntryState(a: TranscriptEntry, b: TranscriptEntr
     a.senderName !== b.senderName || a.senderAgentId !== b.senderAgentId ||
     (a.cardKind ?? '') !== (b.cardKind ?? '') || (a.cardTitle ?? '') !== (b.cardTitle ?? '') ||
     (a.cardMeta ?? '') !== (b.cardMeta ?? '') || Boolean(a.isInternalActivity) !== Boolean(b.isInternalActivity) ||
+    (a.voiceCallId ?? '') !== (b.voiceCallId ?? '') ||
+    (a.voiceCallDurationMs ?? 0) !== (b.voiceCallDurationMs ?? 0) ||
+    (a.voiceCallEnding ?? '') !== (b.voiceCallEnding ?? '') ||
+    (a.voiceCallTurns?.length ?? 0) !== (b.voiceCallTurns?.length ?? 0) ||
     (a.widgetRespondedValue ?? '') !== (b.widgetRespondedValue ?? '') ||
     Boolean(a.widgetDismissed) !== Boolean(b.widgetDismissed) ||
     Boolean(a.secretProvided) !== Boolean(b.secretProvided) ||
@@ -227,8 +267,24 @@ export function isSameTranscriptEntryState(a: TranscriptEntry, b: TranscriptEntr
     a.attachments.length !== b.attachments.length ||
     a.toolCalls.length !== b.toolCalls.length ||
     a.canvases.length !== b.canvases.length ||
-    a.automations.length !== b.automations.length) {
+    a.automations.length !== b.automations.length ||
+    (a.reactions?.length ?? 0) !== (b.reactions?.length ?? 0)) {
     return false;
+  }
+  const avt = a.voiceCallTurns ?? [];
+  const bvt = b.voiceCallTurns ?? [];
+  for (let i = 0; i < avt.length; i++) {
+    if (avt[i].id !== bvt[i].id || avt[i].speaker !== bvt[i].speaker ||
+      avt[i].text !== bvt[i].text || avt[i].atMs !== bvt[i].atMs) {
+      return false;
+    }
+  }
+  const ar = a.reactions ?? [];
+  const br = b.reactions ?? [];
+  for (let i = 0; i < ar.length; i++) {
+    if (ar[i].emoji !== br[i].emoji || ar[i].by !== br[i].by) {
+      return false;
+    }
   }
   for (let i = 0; i < a.attachments.length; i++) {
     const aa = a.attachments[i];
@@ -277,6 +333,7 @@ export function mergeWindowEntriesWithLiveState(
         entry.text = prev.text;
         entry.reasoningText = prev.reasoningText.length > entry.reasoningText.length ? prev.reasoningText : entry.reasoningText;
       }
+      mergePreservedVoiceCallState(entry, prev);
       cb.applyLocalResolutions(agentId, entry, prev);
       if (isSameTranscriptEntryState(prev, entry)) {
         out.push(prev);
@@ -498,4 +555,72 @@ export function buildOptimisticUserEntry(
     clientNonce: clientNonce,
     renderKey: 'rk_u_' + tokenKey
   };
+}
+
+export interface VoiceCallApplyResult { changed: boolean; entries: Array<TranscriptEntry>; updated: Array<TranscriptEntry>; }
+
+export function applyHydratedVoiceCallRecordToEntries(existing: Array<TranscriptEntry> | undefined, record: VoiceCallRecord): VoiceCallApplyResult {
+  if (existing === undefined || existing.length === 0 || record.callId.length === 0) return { changed: false, entries: existing ?? [], updated: [] };
+  let changed = false; const next: Array<TranscriptEntry> = []; const updated: Array<TranscriptEntry> = [];
+  for (let i = 0; i < existing.length; i++) {
+    const item = existing[i];
+    if (item.cardKind !== 'voice-call' || (item.voiceCallId ?? '') !== record.callId) { next.push(item); continue; }
+    const cloned = cloneEntry(item); let touched = false;
+    if (record.durationMs > 0 && (cloned.voiceCallDurationMs ?? 0) !== record.durationMs) { cloned.voiceCallDurationMs = record.durationMs; touched = true; }
+    if (record.ending.length > 0 && (cloned.voiceCallEnding ?? '') !== record.ending) { cloned.voiceCallEnding = record.ending; touched = true; }
+    if (record.turns.length > 0) {
+      const prevTurns = cloned.voiceCallTurns ?? []; let differs = prevTurns.length !== record.turns.length;
+      for (let t = 0; !differs && t < prevTurns.length; t++) { if (prevTurns[t].text !== record.turns[t].text || prevTurns[t].speaker !== record.turns[t].speaker) differs = true; }
+      if (differs) { cloned.voiceCallTurns = cloneVoiceTurns(record.turns); touched = true; }
+    }
+    if (touched) { changed = true; next.push(cloned); updated.push(cloned); } else { next.push(item); }
+  }
+  return { changed: changed, entries: next, updated: updated };
+}
+
+export class VoiceCallHydrationController {
+  private readonly cache: Map<string, VoiceCallRecord> = new Map<string, VoiceCallRecord>();
+  private readonly inflight: Map<string, Promise<VoiceCallRecord | null>> = new Map<string, Promise<VoiceCallRecord | null>>();
+  private readonly postHangupTimers: Map<string, Array<number>> = new Map<string, Array<number>>();
+  clear(): void {
+    this.cache.clear(); this.inflight.clear();
+    this.postHangupTimers.forEach((timers: Array<number>): void => { for (let i = 0; i < timers.length; i++) clearTimeout(timers[i]); });
+    this.postHangupTimers.clear();
+  }
+  getCached(agentId: string, callId: string): VoiceCallRecord | null {
+    const aid = agentId.trim(); const cid = callId.trim();
+    return aid.length > 0 && cid.length > 0 ? (this.cache.get(aid + '::' + cid) ?? null) : null;
+  }
+  schedulePostHangupReconcile(agentId: string, onReconcile: (aid: string) => void): void {
+    const aid = agentId.trim(); if (aid.length === 0) return;
+    const prev = this.postHangupTimers.get(aid);
+    if (prev !== undefined) { for (let i = 0; i < prev.length; i++) clearTimeout(prev[i]); }
+    this.postHangupTimers.set(aid, [setTimeout((): void => { onReconcile(aid); }, 450), setTimeout((): void => { onReconcile(aid); }, 1500)]);
+  }
+  async hydrate(core: IRokCoreServices | null, transcriptsByAgent: Map<string, Array<TranscriptEntry>>, agentId: string, callId: string, forceRefresh: boolean, endedAtMs: number, onApplied: (aid: string, updated: Array<TranscriptEntry>) => void): Promise<VoiceCallRecord | null> {
+    const aid = agentId.trim(); const cid = callId.trim();
+    if (aid.length === 0 || cid.length === 0 || core === null) return null;
+    const apply = (record: VoiceCallRecord): void => {
+      const applied = applyHydratedVoiceCallRecordToEntries(transcriptsByAgent.get(aid), record);
+      if (applied.changed) { transcriptsByAgent.set(aid, applied.entries); onApplied(aid, applied.updated); }
+    };
+    const key = aid + '::' + cid; const cached = this.cache.get(key); const isRecent = endedAtMs > 0 && (Date.now() - endedAtMs < 25000);
+    if (!forceRefresh && cached !== undefined && (cached.turns.length > 0 || !isRecent)) { apply(cached); return cached; }
+    const pending = this.inflight.get(key); if (pending !== undefined) return pending;
+    const task: Promise<VoiceCallRecord | null> = (async (): Promise<VoiceCallRecord | null> => {
+      try {
+        let record = await core.getVoiceCallRecord(aid, cid);
+        if ((record === null || record.turns.length === 0) && (forceRefresh || isRecent)) {
+          await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, 850); });
+          const retry = await core.getVoiceCallRecord(aid, cid);
+          if (retry !== null && (record === null || retry.turns.length > record.turns.length || retry.durationMs > record.durationMs)) record = retry;
+        }
+        if (record !== null) { if (record.turns.length > 0 || record.durationMs > 0 || !isRecent) this.cache.set(key, record); apply(record); }
+        return record;
+      } catch { return cached ?? null; }
+    })();
+    this.inflight.set(key, task);
+    void task.finally((): void => { if (this.inflight.get(key) === task) this.inflight.delete(key); });
+    return task;
+  }
 }

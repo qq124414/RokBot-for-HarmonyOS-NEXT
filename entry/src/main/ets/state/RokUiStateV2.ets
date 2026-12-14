@@ -17,9 +17,12 @@ export class RokUiStateV2 {
   @Trace keyboardHeightVp: number = 0;
   @Trace onlineSeq: number = 0;
   @Trace agentsRev: number = 0;
+  @Trace profileRev: number = 0;
   @Trace suggestionSettingsRev: number = 0;
   @Trace pendingAgentId: string = '';
   @Trace pendingAgentSeq: number = 0;
+  @Trace pendingSettingsRoute: string = '';
+  @Trace pendingSettingsSeq: number = 0;
   @Trace pendingPairUri: string = '';
   @Trace autoOpenComputerViewer: boolean = false;
   @Trace botMetaRev: number = 0;

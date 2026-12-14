@@ -1,9 +1,27 @@
 import { CoreLogger } from '../store/CoreLogger';
 import { attachmentBasename, attachmentMime } from '../store/FileTypes';
-import { BackgroundTaskInfo, BoxHandoffLive, BoxHandoffView, RokAgentSummary, TranscriptAttachment, TranscriptAutomationRef, TranscriptCanvasRef, TranscriptEntry, TranscriptToolCall, TranscriptWindowPage, UserFormFieldSpec } from '../types/RokTypes';
-import { Fields, fields, flag, isList, list, num, str, strings, timestamp } from './Wire';
+import { BackgroundTaskInfo, BoxHandoffLive, BoxHandoffView, RealtimeStreamDelta, RokAgentSummary, SseFrame, TranscriptAttachment, TranscriptAutomationRef, TranscriptCanvasRef, TranscriptEntry, TranscriptToolCall, TranscriptWindowPage, UserFormFieldSpec } from '../types/RokTypes';
+import { Fields, fields, flag, isFields, isList, list, num, str, strings, timestamp } from './Wire';
+import { parseTaskSnapshot } from './TaskProgress';
+import { parseTranscriptReactions } from './BoxSpeedAuditProtocol';
+import { readVoiceCallDescription, readVoiceCallRecord, readVoiceCallTurnCount } from './VoiceProtocol';
 
 export { attachmentBasename, attachmentMime };
+
+export function applyTaskProgressFrame(frame: SseFrame, data: Fields, payload: Fields, delta: RealtimeStreamDelta): boolean {
+  if (frame.channel !== 'task-progress' && frame.event !== 'task-progress' &&
+    data['channel'] !== 'task-progress' && payload['channel'] !== 'task-progress') return false;
+  const envelope = data['payload'] === undefined ? data : payload;
+  const body = envelope['channel'] === 'task-progress' && envelope['payload'] !== undefined ? fields(envelope['payload']) : envelope;
+  delta.kind = 'task_progress_updated';
+  delta.agentId = str(body['agentId']) || str(envelope['agentId']) || str(data['agentId']) || delta.agentId;
+  if (body['snapshot'] !== undefined || body['tasks'] !== undefined || body['workers'] !== undefined ||
+    body['activity'] !== undefined || body['activeProgress'] !== undefined || body['isRunning'] !== undefined || body['name'] !== undefined) {
+    const snapshot = parseTaskSnapshot(body, delta.agentId);
+    if (snapshot) { delta.taskSnapshot = snapshot; delta.agentId = snapshot.agentId; }
+  }
+  return true;
+}
 
 export function groupName(names: Array<string>, account: string, chinese: boolean): string {
   const clean = names.map((name: string): string => name.trim()).filter((name: string): boolean => !!name);
@@ -115,7 +133,7 @@ export function derivePendingBackgroundTask(entries: Array<TranscriptEntry>, now
   let dispatch: TranscriptToolCall | undefined = undefined;
   for (let index = entries.length - 1; index >= 0; index--) {
     const entry = entries[index];
-    if (entry.role === 'user') continue;
+    if (entry.cardKind === 'voice-call' || entry.role === 'user') continue;
     if (entry.isInternalActivity || entry.role === 'tool') {
       if (!dispatch) {
         for (let pos = entry.toolCalls.length - 1; pos >= 0; pos--) {
@@ -225,6 +243,45 @@ function tailMessageText(item: Fields, msg: Fields): string {
   return list(content ?? msg['blocks'] ?? item['blocks']).map((block: Object): string => str(fields(block)['text'])).join('\n');
 }
 
+function savedVoiceCallPayload(item: Fields, msg: Fields, kind: string, type: string): Fields | null {
+  const inline = kind === 'voice-call' || type === 'voice-call' || item['type'] === 'voice-call';
+  const event = fields(item['event']);
+  const itemCall = isFields(item['call']) ? fields(item['call']) : null;
+  const msgCall = isFields(msg['call']) ? fields(msg['call']) : null;
+  const eventCall = isFields(event['call']) ? fields(event['call']) : null;
+  const hasNestedCall = (itemCall !== null && itemCall['callId'] !== undefined) ||
+    (msgCall !== null && msgCall['callId'] !== undefined) ||
+    (eventCall !== null && eventCall['callId'] !== undefined);
+  if (!inline && !hasNestedCall && event['type'] !== 'voice-call' && item['voiceCall'] === undefined && msg['voiceCall'] === undefined &&
+    fields(item['record'])['callId'] === undefined) return null;
+  const data = item['voiceCall'] ?? msg['voiceCall'] ?? item['record'];
+  if (data !== undefined) {
+    const wrapped = fields(data);
+    if (item['conversation'] !== undefined && wrapped['conversation'] === undefined) {
+      const combined: Fields = {};
+      for (const k of Object.keys(wrapped)) combined[k] = wrapped[k];
+      combined['conversation'] = item['conversation'];
+      return combined;
+    }
+    return wrapped;
+  }
+  const nestedCall = itemCall ?? msgCall ?? eventCall;
+  if (nestedCall !== null) {
+    const combined: Fields = {};
+    combined['call'] = nestedCall;
+    const conv = item['conversation'] ?? msg['conversation'] ?? event['conversation'];
+    if (conv !== undefined) combined['conversation'] = conv;
+    const turns = item['turns'] ?? msg['turns'] ?? event['turns'];
+    if (turns !== undefined) combined['turns'] = turns;
+    const nudges = item['nudges'] ?? msg['nudges'] ?? event['nudges'];
+    if (nudges !== undefined) combined['nudges'] = nudges;
+    if (item['agentId'] !== undefined) combined['agentId'] = item['agentId'];
+    return combined;
+  }
+  if (inline) return item['message'] ? msg : item;
+  return fields(event['voiceCall'] ?? event['record'] ?? (event['callId'] === undefined && item['callId'] !== undefined ? item : event));
+}
+
 export function deriveBackgroundTasksFromRawTail(rawEntries: Array<Object>, nowMs: number = Date.now()): Array<BackgroundTaskInfo> {
   const active: Array<TailDispatch> = []; let userTurn: number = 0;
   for (let index = 0; index < rawEntries.length; index++) {
@@ -232,6 +289,7 @@ export function deriveBackgroundTasksFromRawTail(rawEntries: Array<Object>, nowM
     const ts = timestamp(item['timestampMs'] ?? item['createdAtMs'] ?? item['createdAt'] ?? item['timestamp'] ?? row['timestampMs']);
     if (nowMs > 0 && ts > 0 && nowMs - ts > 25 * 60 * 1000) continue;
     const kind = str(item['kind'] ?? item['type']); const role = str(item['role'] ?? msg['role']);
+    if (savedVoiceCallPayload(item, msg, kind, str(msg['type']))) continue;
     const text = tailMessageText(item, msg);
     if (/\[A background task just completed\]|interrupted by a Host restart|stopped running without delivering a result/i.test(text)) {
       const ids = text.match(/\bsand-subagent-[0-9a-f-]+/gi);
@@ -567,6 +625,8 @@ export function normalizeEntry(raw: Object, agentId: string, origin: string): Tr
     reasoningText: str(item['reasoning'] ?? item['thinking'] ?? msg['thinking']), streaming: flag(item['isStreaming'] ?? item['streaming'] ?? msg['isStreaming'] ?? msg['streaming']),
     status: str(item['status'], 'sent'), replyToId: str(item['replyToId'], str(reply['id'])), replyPreview: str(item['replyPreview'], str(reply['text'])),
     timestampMs: timestamp(item['timestampMs'] ?? item['createdAtMs'] ?? item['createdAt']), attachments: [], toolCalls: [], canvases: [], automations: [] };
+  const reactions = item['reactions'] ?? msg['reactions'] ?? row['reactions'];
+  if (isList(reactions)) value.reactions = parseTranscriptReactions(list(reactions));
   let hasToolStep = !!item['toolCall']; let hasThinking = !!value.reasoningText;
   const blockSources: Array<Array<Object>> = [list(item['blocks']), list(content), list(msg['blocks'])];
   let capturedBlockProse = false;
@@ -630,6 +690,21 @@ export function normalizeEntry(raw: Object, agentId: string, origin: string): Tr
   if (!value.text) value.text = str(item['textDelta']) || str(item['delta']);
   if (kind === 'message' && value.role === 'user' && (value.text.trimStart().startsWith('<system_reminder>') ||
     reminderFlags(item['providerOptions']) || reminderFlags(msg['providerOptions']))) return null;
+  const payload = savedVoiceCallPayload(item, msg, kind, type);
+  if (payload) {
+    const record = readVoiceCallRecord(payload, item['callId']);
+    value.cardKind = 'voice-call'; value.isInternalActivity = false;
+    value.voiceCallId = record.callId; value.voiceCallDurationMs = record.durationMs;
+    value.voiceCallEnding = record.ending; value.voiceCallTurns = record.turns;
+    const desc = readVoiceCallDescription(payload);
+    if (desc) value.cardTitle = desc;
+    const expectedTurns = readVoiceCallTurnCount(payload);
+    if (expectedTurns > 0) value.cardMeta = String(expectedTurns);
+    if (!value.timestampMs && (record.endedAtMs > 0 || record.startedAtMs > 0)) {
+      value.timestampMs = record.endedAtMs > 0 ? record.endedAtMs : record.startedAtMs;
+    }
+    return value;
+  }
   card(value, type, item, item['message'] ? msg : item, origin);
   value.isInternalActivity = ['tool-call', 'reasoning', 'thinking'].includes(kind) || (kind === 'message' && value.role === 'assistant' &&
     (hasToolStep || hasThinking || !value.text.trim()));

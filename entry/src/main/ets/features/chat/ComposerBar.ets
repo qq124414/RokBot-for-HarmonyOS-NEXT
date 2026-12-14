@@ -1,5 +1,6 @@
 import { abilityAccessCtrl, common } from '@kit.AbilityKit';
 import { SymbolGlyphModifier } from '@kit.ArkUI';
+import { util } from '@kit.ArkTS';
 import { audio } from '@kit.AudioKit';
 import { speechRecognizer } from '@kit.CoreSpeechKit';
 import { fileIo, picker } from '@kit.CoreFileKit';
@@ -26,10 +27,14 @@ import { RBL, RokLocaleManager } from '../../theme/RokLocalize';
 import { RokColor } from '../../theme/RokTheme';
 import { RokHarmonyEffects } from '../../theme/RokHarmonyEffects';
 import { RokIcon } from '../../components/common/RokIcon';
+import { ContextRingPill } from '../context/ContextRingPill';
 
 @ComponentV2({ freezeWhenInactive: true })
 export struct ComposerBar {
   @Param draftText: string = '';
+  @Param agentId: string = '';
+  @Param isGroupAgent: boolean = false;
+  @Param entryCount: number = 0;
   @Param agentRunning: boolean = false;
   private get isDark(): boolean { return this.ui.effectiveDark; }
   @Param replyEntry: TranscriptEntry | null = null;
@@ -42,12 +47,14 @@ export struct ComposerBar {
   @Event onClearReply: () => void = () => {};
   @Event onAddAttachment: (uploaded: UploadedAttachmentRef) => void = () => {};
   @Event onRemoveAttachment: (index: number) => void = () => {};
+  @Event onOpenContext: () => void = () => {};
 
   @Local uploadingFile: boolean = false;
   @Local dictating: boolean = false;
   @Local transcribing: boolean = false;
   @Local attachMenuShown: boolean = false;
   @Local docScannerOpen: boolean = false;
+  @Local fullscreenEditorOpen: boolean = false;
   @Local ui: RokUiStateV2 = RokUiStateV2.connect();
 
   private capturer: audio.AudioCapturer | null = null;
@@ -74,6 +81,93 @@ export struct ComposerBar {
 
   private canSend(): boolean {
     return !this.uploadingFile && (this.draftText.trim().length > 0 || this.stagedAttachments.length > 0);
+  }
+
+  private async attachLongTextAsDocument(): Promise<void> {
+    const content = this.draftText.trim();
+    if (content.length === 0 || this.uploadingFile) {
+      return;
+    }
+    this.uploadingFile = true;
+    try {
+      const ctx = this.getUiContext();
+      const fileName = 'pasted_' + String(Date.now()) + '.txt';
+      const tempDest = ctx.cacheDir + '/' + fileName;
+      const bytes = new util.TextEncoder().encodeInto(content);
+      await atomicWriteAsync(tempDest, bytes.buffer as ArrayBuffer);
+      const uploaded = await this.store.requireCore().uploadAttachmentFile(tempDest, fileName, 'text/plain');
+      if (uploaded.ok && uploaded.path.length > 0) {
+        this.onAddAttachment(uploaded);
+        this.onDraftChanged('');
+        this.fullscreenEditorOpen = false;
+        RokHarmonyEffects.hapticSuccess();
+        RokHarmonyEffects.showSnackBar(this.getUIContext(), RBL($r('app.string.u131_composer_long_text_attached')));
+      }
+      try { fileIo.unlinkSync(tempDest); } catch {}
+    } catch (err) {
+      RokHarmonyEffects.showSnackBar(
+        this.getUIContext(),
+        (err as Error).message || RBL($r('app.string.failed_to_upload_attachment')),
+        true
+      );
+    } finally {
+      this.uploadingFile = false;
+    }
+  }
+
+  @Builder
+  private buildFullscreenEditorSheet() {
+    Column({ space: 12 }) {
+      TextArea({
+        placeholder: RBL($r('app.string.message')),
+        text: this.draftText
+      })
+        .width('100%')
+        .layoutWeight(1)
+        .fontSize(16)
+        .fontColor(RokColor.textPrimary)
+        .placeholderColor(RokColor.textTertiary)
+        .backgroundColor(RokColor.cardBg)
+        .borderRadius(16)
+        .padding(14)
+        .onChange((val: string) => {
+          this.onDraftChanged(val);
+        })
+
+      Row({ space: 10 }) {
+        if (this.draftText.trim().length >= 800) {
+          Button(RBL($r('app.string.u131_composer_attach_long_text')), { type: ButtonType.Capsule, stateEffect: true })
+            .height(40)
+            .fontSize(13)
+            .fontColor(RokColor.blueAccent)
+            .backgroundColor(RokColor.blueTint)
+            .padding({ left: 14, right: 14 })
+            .enabled(!this.uploadingFile)
+            .clickEffect(RokHarmonyEffects.tactileLight())
+            .onClick(() => {
+              void this.attachLongTextAsDocument();
+            })
+        }
+        Blank()
+        Button(RBL($r('app.string.u131_composer_send')), { type: ButtonType.Capsule, stateEffect: true })
+          .height(40)
+          .fontSize(14)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(RokColor.accentText)
+          .backgroundColor(this.canSend() ? RokColor.accent : RokColor.inputBg)
+          .padding({ left: 22, right: 22 })
+          .enabled(this.canSend())
+          .clickEffect(RokHarmonyEffects.tactileFirm())
+          .onClick(() => {
+            this.fullscreenEditorOpen = false;
+            this.onSend();
+          })
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .height('100%')
+    .padding({ left: 16, right: 16, top: 8, bottom: Math.max(20, this.ui.avoidBottomVp + 12) })
   }
 
   private async copyUriAndUpload(uri: string, fallbackName: string, mime: string): Promise<void> {
@@ -682,9 +776,9 @@ export struct ComposerBar {
         .transition(RokHarmonyEffects.inlineCardTransition())
       }
 
-      // Official iOS / Android Floating Glass Composer Shell (android.css .sand-prompt-shell):
-      // One unified 44vp+ glass capsule with internal 32vp round attach, mic, and send/stop circles.
+      // Official iOS / Android Floating Glass Composer Shell + Claude Code / Antigravity Context Ring Pill beside it.
       Row({ space: 6 }) {
+        Row({ space: 6 }) {
         // 32x32 Attach Circle inside pill with genuine HarmonyOS ReplaceSymbolEffect (+ <-> x) & bindMenu
         Row() {
           SymbolGlyph(this.attachMenuShown ? $r('sys.symbol.xmark') : $r('sys.symbol.plus'))
@@ -728,6 +822,25 @@ export struct ComposerBar {
           })
           .onFocus(() => this.onFocusChanged(true))
           .onBlur(() => this.onFocusChanged(false))
+
+        // Expand Fullscreen Editor trigger when multiline or long text
+        if (this.draftText.length >= 60 || this.draftText.includes('\n')) {
+          Row() {
+            RokIcon({ name: 'chevronUp', iconSize: 15, color: RokColor.textSecondary })
+          }
+          .width(28)
+          .height(28)
+          .justifyContent(FlexAlign.Center)
+          .backgroundColor(RokColor.inputBg)
+          .borderRadius(14)
+          .margin({ bottom: 4 })
+          .clickEffect(RokHarmonyEffects.tactileLight())
+          .transition(RokHarmonyEffects.inlineCardTransition())
+          .onClick(() => {
+            RokHarmonyEffects.hapticTap();
+            this.fullscreenEditorOpen = true;
+          })
+        }
 
         // 32x32 Dictation Mic Circle inside pill
         Row() {
@@ -791,7 +904,7 @@ export struct ComposerBar {
         }
       }
       .alignItems(VerticalAlign.Bottom)
-      .width('100%')
+      .layoutWeight(1)
       .constraintSize({ minHeight: 46 })
       .padding({ left: 7, right: 7, top: 5, bottom: 5 })
       .backgroundColor(Color.Transparent)
@@ -799,6 +912,18 @@ export struct ComposerBar {
       .borderRadius(23)
       .border({ width: 0.6, color: RokColor.glassBorder })
       .shadow({ radius: 18, color: RokColor.glassShadow, offsetX: 0, offsetY: 4 })
+
+        if (this.agentId.length > 0 && !this.isGroupAgent) {
+          ContextRingPill({
+            agentId: this.agentId,
+            agentRunning: this.agentRunning,
+            entryCount: this.entryCount,
+            onOpenFullContext: () => this.onOpenContext()
+          })
+        }
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Bottom)
       if (this.canUseCollaborationService()) {
         CollaborationServiceStateDialog({
           onState: (stateCode: number, bufferType: string, buffer: ArrayBuffer) => {
@@ -821,6 +946,17 @@ export struct ComposerBar {
       modalTransition: ModalTransition.DEFAULT,
       onDisappear: () => {
         this.docScannerOpen = false;
+      }
+    })
+    .bindSheet(this.fullscreenEditorOpen, this.buildFullscreenEditorSheet(), {
+      height: SheetSize.LARGE,
+      dragBar: true,
+      showClose: true,
+      title: { title: RBL($r('app.string.u131_composer_fullscreen_title')) },
+      preferType: SheetType.CENTER,
+      backgroundColor: RokColor.bgPrimary,
+      onDisappear: () => {
+        this.fullscreenEditorOpen = false;
       }
     })
     .onDrop((event: DragEvent) => {

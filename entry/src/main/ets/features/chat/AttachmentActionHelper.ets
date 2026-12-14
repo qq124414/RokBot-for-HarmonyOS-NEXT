@@ -10,12 +10,12 @@ import { systemShare } from '@kit.ShareKit';
 import {
   attachmentMime,
   atomicWrite,
+  detectCodeLanguage,
   isLocalBundleFileUri,
   RokTaskPool,
   tempName,
   TranscriptAttachment
 } from '@rokbot/core';
-import { detectCodeLanguage } from '../../components/common/RokCodeHighlighter';
 import { RokAppStore } from '../../state/RokAppStore';
 import { RBL } from '../../theme/RokLocalize';
 import { RokHarmonyEffects } from '../../theme/RokHarmonyEffects';

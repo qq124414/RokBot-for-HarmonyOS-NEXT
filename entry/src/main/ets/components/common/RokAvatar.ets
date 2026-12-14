@@ -1,5 +1,5 @@
 import { displaySync } from '@kit.ArkGraphics2D';
-import { isLocalBundleFileUri } from '@rokbot/core';
+import { isLocalBundleFileUri, RokAgentSummary } from '@rokbot/core';
 import { getRokAvatarHost } from '../../state/RokComponentHostBridge';
 import { RokUiStateV2 } from '../../state/RokUiStateV2';
 import { RokHarmonyEffects } from '../../theme/RokHarmonyEffects';
@@ -343,6 +343,9 @@ export struct RokAvatar {
   @Param styleOverride: string = '';
   @Param isGroup: boolean = false;
   @Param memberIds: Array<string> = [];
+  @Param rosterAgents: Array<RokAgentSummary> = [];
+  @Param userDisplayName: string = '';
+  @Param userAvatarDataUrl: string = '';
   @Param isUser: boolean = false;
   @Param running: boolean = false;
   @Param animate: boolean = true;
@@ -430,7 +433,8 @@ export struct RokAvatar {
 
   @Monitor(
     'agentId', 'moodState', 'name', 'avatarDataUrl', 'avatarUrl', 'avatarColor',
-    'avatarShape', 'styleOverride', 'isGroup', 'memberIds', 'isUser', 'running', 'animate',
+    'avatarShape', 'styleOverride', 'isGroup', 'memberIds', 'rosterAgents', 'userDisplayName',
+    'userAvatarDataUrl', 'isUser', 'running', 'animate',
     'selectedRing', 'ringColor', 'shapeOnly', 'avatarSize', 'hideStatusBadge', 'voiceLevel',
     'ui.avatarStyle', 'ui.avatarMoodRev', 'ui.effectiveDark'
   )
@@ -1451,7 +1455,7 @@ export struct RokAvatar {
       return this.memberIds;
     }
     if (this.agentId.length > 0) {
-      const agents = getRokAvatarHost().getAgents();
+      const agents = this.rosterAgents.length > 0 ? this.rosterAgents : getRokAvatarHost().getAgents();
       for (let i = 0; i < agents.length; i++) {
         if (agents[i].id === this.agentId && agents[i].memberIds.length > 0) {
           return agents[i].memberIds;
@@ -1463,21 +1467,22 @@ export struct RokAvatar {
 
   private resolveGroupAvatarSlots(): Array<GroupAvatarSlot> {
     const _rev = this.ui.agentsRev;
-    const _style = this.ui.avatarStyle;
+    const effStyle = this.effectiveStyle();
     const _dark = this.ui.effectiveDark;
-    if (_rev < 0 || _style.length < 0 || (_dark && false)) {
+    if (_rev < 0 || effStyle.length < 0 || (_dark && false)) {
       return [];
     }
     const maxSlots = 4;
     const rawItems: Array<GroupAvatarSlot> = [];
     const profile = getRokAvatarHost().getProfile();
-    const userLabel = (profile.userName || profile.hostName || 'U').trim();
+    const userLabel = (this.userDisplayName || profile.userName || profile.hostName || 'U').trim();
+    const resolvedUserAvatar = this.userAvatarDataUrl.length > 0 ? this.userAvatarDataUrl : profile.avatarDataUrl;
     rawItems.push({
-      key: 'u:' + userLabel + ':' + (profile.avatarDataUrl.length > 0 ? 'img' : 'mono'),
+      key: 'u:' + userLabel + ':' + (resolvedUserAvatar.length > 0 ? 'img' : 'mono'),
       isUser: true,
       agentId: '',
       name: userLabel,
-      avatarDataUrl: profile.avatarDataUrl,
+      avatarDataUrl: resolvedUserAvatar,
       avatarUrl: '',
       avatarColor: '',
       avatarShape: 'blob',
@@ -1487,7 +1492,7 @@ export struct RokAvatar {
     });
 
     const ids = this.resolveGroupMemberIds();
-    const agents = getRokAvatarHost().getAgents();
+    const agents = this.rosterAgents.length > 0 ? this.rosterAgents : getRokAvatarHost().getAgents();
     const seenIds: Set<string> = new Set<string>();
     for (let i = 0; i < ids.length && rawItems.length < maxSlots; i++) {
       const mid = ids[i];
@@ -1522,7 +1527,7 @@ export struct RokAvatar {
       const item = rawItems[i];
       const pos = layout[i];
       result.push({
-        key: item.key + ':' + String(i) + ':' + String(Math.round(pos.size)) + ':' + (_dark ? 'd' : 'l'),
+        key: item.key + ':' + effStyle + ':' + String(i) + ':' + String(Math.round(pos.size)) + ':' + (_dark ? 'd' : 'l'),
         isUser: item.isUser,
         agentId: item.agentId,
         name: item.name,
@@ -1574,6 +1579,7 @@ export struct RokAvatar {
                   avatarUrl: ri.item.avatarUrl,
                   avatarColor: ri.item.avatarColor,
                   avatarShape: ri.item.avatarShape,
+                  styleOverride: this.styleOverride,
                   isGroup: false,
                   isUser: ri.item.isUser,
                   running: false,

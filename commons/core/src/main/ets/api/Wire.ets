@@ -5,9 +5,12 @@ export type Fields = Record<string, Object>;
 export function isList(value?: Object | null): boolean {
   return Array.isArray(value) || value instanceof collections.Array;
 }
+export function isFields(value?: Object | null): boolean {
+  return value !== null && typeof value === 'object' && !isList(value);
+}
 export function fields(value?: Object | null): Fields {
   const empty: Fields = {};
-  return value !== null && typeof value === 'object' && !isList(value) ? value as Fields : empty;
+  return isFields(value) ? value as Fields : empty;
 }
 export function list(value?: Object): Array<Object> {
   if (value instanceof collections.Array) return Array.from(value as collections.Array<lang.ISendable>);
@@ -15,6 +18,8 @@ export function list(value?: Object): Array<Object> {
 }
 export function strings(value?: Object): Array<string> { return list(value).filter((item: Object): boolean => typeof item === 'string') as Array<string>; }
 export function str(value?: Object, fallback: string = ''): string { return typeof value === 'string' ? value as string : fallback; }
+export function wireText(value?: Object, fallback: string = ''): string { return str(value).trim() || fallback; }
+export function fieldRows(value?: Object): Array<Fields> { return list(value).filter(isFields).map(fields); }
 export function num(value?: Object, fallback: number = 0): number {
   if (typeof value !== 'number' && typeof value !== 'string') return fallback;
   const number = Number(value);

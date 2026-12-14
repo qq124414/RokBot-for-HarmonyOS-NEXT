@@ -1,4 +1,5 @@
 import {
+  AgentTaskProgressSnapshot,
   cloneAgent,
   ForeverBoxStatus,
   IRokCoreServices,
@@ -11,6 +12,7 @@ import {
   computeEntryRenderKey,
   findMatchingExistingEntryIndex,
   formatEntrySummaryPreviewText,
+  mergePreservedVoiceCallState,
   sortAgentRoster,
   transcriptEntriesContainPreview
 } from './RokTranscriptMergeHelper';
@@ -67,6 +69,9 @@ export interface IRokRealtimeStoreHost {
   refreshAgents(): Promise<void>;
   recordLocalApprovalResolution(agentId: string, entryId: string, approvalId: string, resolution: string): void;
   ingestBoxStatus(agentId: string, status: ForeverBoxStatus): void;
+  onTaskProgressDelta(agentId: string, snapshot: AgentTaskProgressSnapshot | null): void;
+  recordLiveToolStep(agentId: string, rawLabel: string): void;
+  clearLiveToolSteps(agentId: string): void;
   mergeWindowWithLiveState(agentId: string, existing: Array<TranscriptEntry>, pageEntries: Array<TranscriptEntry>): Array<TranscriptEntry>;
   syncAgentRowWithTranscript(agentId: string, clearIfEmpty?: boolean): boolean;
 }
@@ -92,6 +97,14 @@ export function upsertRealtimeTranscriptEntry(host: IRokRealtimeStoreHost, agent
     if (incoming.attachments.length === 0 && prev.attachments.length > 0) {
       incoming.attachments = prev.attachments;
     }
+    if (incoming.text.length === 0 && prev.text.length > 0 && !incoming.streaming) {
+      incoming.text = prev.text;
+    }
+    if ((incoming.reactions === undefined || incoming.reactions.length === 0) &&
+      prev.reactions !== undefined && prev.reactions.length > 0) {
+      incoming.reactions = prev.reactions;
+    }
+    mergePreservedVoiceCallState(incoming, prev);
     host.applyLocalResolutionsToEntry(agentId, incoming, prev);
     next[matchIdx] = incoming;
   } else {
@@ -118,6 +131,7 @@ export function upsertRealtimeTranscriptEntry(host: IRokRealtimeStoreHost, agent
   const prevWasStreaming = matchIdx >= 0 ? existing[matchIdx].streaming : false;
   const now = incoming.timestampMs > 0 ? incoming.timestampMs : Date.now();
   if (incoming.role === 'user') {
+    host.clearLiveToolSteps(agentId);
     if ((host.activityByAgent.get(agentId) ?? '') === 'waiting') {
       host.activityByAgent.delete(agentId);
     }
@@ -129,7 +143,7 @@ export function upsertRealtimeTranscriptEntry(host: IRokRealtimeStoreHost, agent
       if (incoming.toolCalls[t].status === 'running') {
         const tLabel = incoming.toolCalls[t].summary || incoming.toolCalls[t].name;
         if (tLabel.length > 0) {
-          host.activityLabelByAgent.set(agentId, tLabel);
+          host.recordLiveToolStep(agentId, tLabel);
         }
         break;
       }
@@ -140,6 +154,8 @@ export function upsertRealtimeTranscriptEntry(host: IRokRealtimeStoreHost, agent
   } else if (!incoming.isInternalActivity && (isFreshAddition || prevWasStreaming)) {
     host.pendingTurnUntilByAgent.delete(agentId);
     host.activityLabelByAgent.delete(agentId);
+    host.clearLiveToolSteps(agentId);
+    host.onTaskProgressDelta(agentId, null);
     if (incoming.status === 'failed' || incoming.status === 'error') {
       host.activityByAgent.delete(agentId);
       host.errorUntilByAgent.set(agentId, Date.now() + 6000);
@@ -273,6 +289,13 @@ export function processRealtimeSseFrame(host: IRokRealtimeStoreHost, frame: SseF
     if (targetAgent.length > 0 && delta.boxStatus !== undefined) {
       host.ingestBoxStatus(targetAgent, delta.boxStatus);
       host.notify();
+    }
+    return;
+  }
+
+  if (delta.kind === 'task_progress_updated') {
+    if (targetAgent.length > 0) {
+      host.onTaskProgressDelta(targetAgent, delta.taskSnapshot ?? null);
     }
     return;
   }
@@ -444,6 +467,10 @@ export function processRealtimeSseFrame(host: IRokRealtimeStoreHost, frame: SseF
     const hasNewerServerActivity = incomingRawUpdatedAt > prevUpdatedAtMs + 200 ||
       (incomingRawPreview.length > 0 && incomingRawPreview !== prevPreview &&
         !transcriptEntriesContainPreview(host.transcriptsByAgent.get(upserted.id), incomingRawPreview));
+    if (wasRunning && !upserted.running) {
+      host.clearLiveToolSteps(upserted.id);
+      host.onTaskProgressDelta(upserted.id, null);
+    }
     if (upserted.id === activeAgentId || upserted.id === host.getViewingChatAgentId()) {
       if ((wasRunning && !upserted.running) || (wasBgRunning && upserted.backgroundRunning !== true) || hasNewerServerActivity) {
         host.scheduleTranscriptReconcile(upserted.id, 80);
@@ -463,9 +490,10 @@ export function processRealtimeSseFrame(host: IRokRealtimeStoreHost, frame: SseF
       const actLabel = (delta.activityLabel ?? '').trim();
       const holdingPendingResume = (host.pendingTurnUntilByAgent.get(targetAgent) ?? 0) > Date.now();
       if (actLabel.length > 0) {
-        host.activityLabelByAgent.set(targetAgent, actLabel);
+        host.recordLiveToolStep(targetAgent, actLabel);
       } else if (!delta.isRunning && delta.hasRunningFlag && !holdingPendingResume) {
         host.activityLabelByAgent.delete(targetAgent);
+        host.clearLiveToolSteps(targetAgent);
       }
       if (phaseLower === 'failed' || phaseLower === 'error') {
         host.pendingTurnUntilByAgent.delete(targetAgent);
@@ -506,6 +534,8 @@ export function processRealtimeSseFrame(host: IRokRealtimeStoreHost, frame: SseF
           return;
         }
         host.pendingTurnUntilByAgent.delete(targetAgent);
+        host.clearLiveToolSteps(targetAgent);
+        host.onTaskProgressDelta(targetAgent, null);
         let hadRunning = (host.activityByAgent.get(targetAgent) ?? '').length > 0;
         host.activityByAgent.delete(targetAgent);
         let changedDone = false;

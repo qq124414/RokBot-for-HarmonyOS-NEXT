@@ -18,13 +18,21 @@ const SPLIT_MODULE_COMPANIONS = {
     'features/chat/cards/BubbleImageLayoutHelper.ets',
     'features/chat/cards/MessageToolAndTrailCards.ets',
     'features/chat/cards/MessageInteractiveCards.ets',
-    'features/chat/cards/MessageAttachmentsGrid.ets'
+    'features/chat/cards/MessageAttachmentsGrid.ets',
+    'features/chat/cards/MessageVoiceCallCard.ets',
+    'features/chat/cards/MessageReactionBadgesRow.ets',
+    'features/chat/cards/MessageEntryHelpers.ets',
+    'features/chat/cards/MessageUpstreamCards.ets',
+    'features/chat/MessageActionPopover.ets'
   ],
   'features/chat/TranscriptPane.ets': [
     'features/chat/TranscriptDisplayHelper.ets',
     'features/chat/TranscriptDocPreviewController.ets',
     'features/chat/TranscriptHeaderOverlay.ets',
-    'features/chat/TranscriptImagePreviewOverlay.ets'
+    'features/chat/TranscriptImagePreviewOverlay.ets',
+    'features/chat/TranscriptSelectionController.ets',
+    'features/chat/MessageMultiSelectBar.ets',
+    'features/chat/MessageQuickReplySheet.ets'
   ],
   'state/RokAppStore.ets': [
     'state/RokTranscriptMergeHelper.ets',
@@ -102,7 +110,8 @@ const FALLBACK_SCENARIO_KEYS = Object.freeze([
   'memoryExtraction',
   'autoReview',
   'subagent',
-  'automation'
+  'automation',
+  'proactive'
 ]);
 
 test('ModelConfigSheet scenario keys match host/runtime/model-routing.mjs SCENARIO_KEYS', () => {
@@ -486,8 +495,21 @@ test('HarmonyOS 7 native parity: Inline HTML/Canvas cards, Password Vault, Scree
   assert.ok(entryAbility.includes('setAppForeground(false)'), 'Expected immediate foreground=false push unlock on backgrounding');
 });
 
-test('RokCodeHighlighter detects languages, highlights Python/Bash/JSON/HTML, parses CSV, and extracts inline HTML', async () => {
-  const hlPath = path.join(ETS_ROOT, 'components/common/RokCodeHighlighter.ets');
+test('RokCodeHighlighter is unified in @rokbot/core (zero duplicate in entry), detects languages, highlights Python/Bash/JSON/HTML, parses CSV, and extracts inline HTML', async () => {
+  const duplicateEntryPath = path.join(ETS_ROOT, 'components/common/RokCodeHighlighter.ets');
+  assert.equal(fs.existsSync(duplicateEntryPath), false, 'Duplicate entry/components/common/RokCodeHighlighter.ets must not exist');
+
+  const coreIndex = fs.readFileSync(path.join(HARMONY_NEXT_ROOT, 'commons/core/Index.ets'), 'utf8');
+  for (const sym of ['codeTokenColor', 'detectCodeLanguage', 'extractInlineHtmlBlock', 'parseDelimitedTable', 'tokenizeCodeLines']) {
+    assert.ok(coreIndex.includes(sym), `commons/core/Index.ets must export ${sym}`);
+  }
+  for (const file of walkFiles(ETS_ROOT, '.ets')) {
+    const src = fs.readFileSync(file, 'utf8');
+    const rel = path.relative(ETS_ROOT, file);
+    assert.equal(src.includes('RokCodeHighlighter'), false, `${rel} must import syntax helpers from @rokbot/core instead of local RokCodeHighlighter`);
+  }
+
+  const hlPath = path.join(CORE_ROOT, 'syntax/RokCodeHighlighter.ets');
   const jsSource = stripTypeScriptTypes(fs.readFileSync(hlPath, 'utf8'));
   const mod = await import(`data:text/javascript;base64,${Buffer.from(jsSource, 'utf8').toString('base64')}`);
 
@@ -496,6 +518,25 @@ test('RokCodeHighlighter detects languages, highlights Python/Bash/JSON/HTML, pa
   assert.deepEqual(mod.detectCodeLanguage('hvigorfile.ts'), { id: 'typescript', label: 'TypeScript', isCode: true });
   assert.deepEqual(mod.detectCodeLanguage('bash'), { id: 'bash', label: 'Shell', isCode: true });
   assert.equal(mod.detectCodeLanguage('notes.txt').isCode, false);
+  // Regression guard: Office Open XML (.docx / .xlsx / .pptx) MIME contains "openxmlformats" and must NEVER misclassify as XML code
+  assert.equal(
+    mod.detectCodeLanguage('DYE 系列设定集.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document').isCode,
+    false
+  );
+  assert.equal(
+    mod.detectCodeLanguage('DYE 系列设定集', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document').isCode,
+    false
+  );
+  assert.equal(
+    mod.detectCodeLanguage('budget.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').isCode,
+    false
+  );
+  assert.equal(
+    mod.detectCodeLanguage('deck.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation').isCode,
+    false
+  );
+  assert.deepEqual(mod.detectCodeLanguage('feed', 'application/rss+xml'), { id: 'xml', label: 'XML', isCode: true });
+  assert.deepEqual(mod.detectCodeLanguage('config.xml', 'application/xml'), { id: 'xml', label: 'XML', isCode: true });
 
   const pyLines = mod.tokenizeCodeLines([
     '#!/usr/bin/env python3',
@@ -927,13 +968,13 @@ test('Round-3 native de-bloat: zero deprecated getContext(this), pure SymbolGlyp
   assert.ok(paneBgSrc.includes('isBackgroundTaskRunning') && paneBgSrc.includes('effectiveRemoteSuggestions'), 'TranscriptPane must render background-running banner and suppress premature follow-up suggestion pills while background work runs');
 });
 
-test('Host v2026.12.01 -> v2026.12.03 parity: version 0.1.0 (Beta 1), account-first login + invite onboarding + password change, member 403 gating, multi-Box/No-Box + 401 ticket renewal, group routines, async turn error banner, today usage & multi-image SaveButton', () => {
+test('Host v2026.12.01 -> v2026.12.13.3 parity: version 1.31.0 (aligned with upstream mobile), account-first login + invite onboarding + password change, member 403 gating, multi-Box/No-Box + 401 ticket renewal, group routines, async turn error banner, today usage & multi-image SaveButton', () => {
   const appJson = JSON.parse(fs.readFileSync(path.join(HARMONY_NEXT_ROOT, 'AppScope/app.json5'), 'utf8'));
-  assert.equal(appJson.app.versionName, '0.1.0');
-  assert.equal(appJson.app.versionCode, 10001);
+  assert.equal(appJson.app.versionName, '1.31.0');
+  assert.equal(appJson.app.versionCode, 1310002);
 
   const updateSheet = readEts(path.join(ETS_ROOT, 'features/updater/UpdateSheet.ets'));
-  assert.ok(updateSheet.includes("versionName: '0.1.0'") && updateSheet.includes('versionCode: 10001'));
+  assert.ok(updateSheet.includes("versionName: '1.31.0'") && updateSheet.includes('versionCode: 1310002'));
 
   const pairing = readEts(path.join(ETS_ROOT, 'features/pairing/PairingScreen.ets'));
   assert.ok(pairing.includes('InputType.USER_NAME') && pairing.includes('InputType.Password'), 'PairingScreen must default to native username + password login');
@@ -970,7 +1011,7 @@ test('Host v2026.12.01 -> v2026.12.03 parity: version 0.1.0 (Beta 1), account-fi
 });
 
 test('Official HarmonyOS NEXT architecture governance: Three-Layer @rokbot/core HAR, system route_map.json, DIP components, code-linter, ArkGuard, and Stage multi-process security', () => {
-  // 1. Official code-linter.json5 & aligned 0.1.0 package versions + ArkGuard release obfuscation
+  // 1. Official code-linter.json5 & aligned 1.31.0 package versions + ArkGuard release obfuscation
   const linterPath = path.join(HARMONY_NEXT_ROOT, 'code-linter.json5');
   assert.ok(fs.existsSync(linterPath), 'harmony-next/code-linter.json5 must exist');
   const linterJson = JSON.parse(fs.readFileSync(linterPath, 'utf8'));
@@ -983,7 +1024,7 @@ test('Official HarmonyOS NEXT architecture governance: Three-Layer @rokbot/core 
     'entry/src/main/cpp/types/librokbot_native/oh-package.json5'
   ]) {
     const pkgJson = JSON.parse(fs.readFileSync(path.join(HARMONY_NEXT_ROOT, pkgRel), 'utf8'));
-    assert.equal(pkgJson.version, '0.1.0', `${pkgRel} version must align with AppScope 0.1.0`);
+    assert.equal(pkgJson.version, '1.31.0', `${pkgRel} version must align with AppScope 1.31.0`);
     assert.equal(pkgJson.license, 'SEE LICENSE IN LICENSE', `${pkgRel} must reference LICENSE`);
   }
   for (const requiredFile of [
@@ -1193,8 +1234,8 @@ test('Official HarmonyOS SDK 26 Kits & ArkTS V2 OHPM packages de-wheeling parity
     !botProfile.includes('private buildStatusFactRow(') && !botProfile.includes('private buildHubRow('),
     'BotProfilePage must render reactive status facts and hub badges via @ComponentV2 @Param instead of by-value @Builder');
   const computersSheet = readEts(path.join(ETS_ROOT, 'features/computers/ComputersSheet.ets'));
-  assert.ok(computersSheet.includes('struct StageIconButton') && !computersSheet.includes('private buildStageIconButton('),
-    'ComputersSheet must render reactive highlighted stage buttons via @ComponentV2 @Param');
+  assert.ok(computersSheet.includes('RokCircleIconButton({') && !computersSheet.includes('struct StageIconButton') && !computersSheet.includes('private buildStageIconButton('),
+    'ComputersSheet must render reactive highlighted stage buttons via shared @ComponentV2 RokCircleIconButton');
   const connSettings = readEts(path.join(ETS_ROOT, 'features/pairing/ConnectionSettingsSheet.ets'));
   assert.ok(connSettings.includes('struct SettingsSectionGroup') && !connSettings.includes('private buildSectionGroup('),
     'ConnectionSettingsSheet must render settings groups via @ComponentV2 @Param so live language toggles update immediately');
@@ -1213,6 +1254,8 @@ test('Long-term maintenance modularization: MessageItemView, TranscriptPane, and
   const uiSubCards = [
     'features/chat/cards/MessageToolAndTrailCards.ets',
     'features/chat/cards/MessageInteractiveCards.ets',
+    'features/chat/cards/MessageVoiceCallCard.ets',
+    'features/chat/cards/MessageReactionBadgesRow.ets',
     'features/chat/cards/MessageAttachmentsGrid.ets',
     'features/chat/TranscriptHeaderOverlay.ets',
     'features/chat/TranscriptImagePreviewOverlay.ets'
@@ -1249,4 +1292,650 @@ test('Long-term maintenance modularization: MessageItemView, TranscriptPane, and
         `${rel} references missing string resource app.string.${m[1]}`);
     }
   }
+});
+
+test('Office OOXML preview (Word/Excel/PPT) renders formatted HTML without XML-code mojibake and ShareExtension syncs avatarStyle + group stacked avatars', async () => {
+  const officePath = path.join(ETS_ROOT, 'components/common/RokOfficeHtmlRenderer.ets');
+  const jsSource = stripTypeScriptTypes(fs.readFileSync(officePath, 'utf8'));
+  const office = await import(`data:text/javascript;base64,${Buffer.from(jsSource, 'utf8').toString('base64')}`);
+
+  assert.equal(office.detectOfficeDocumentKind('DYE 系列设定集.docx', ''), 'word');
+  assert.equal(office.detectOfficeDocumentKind('report', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'), 'word');
+  assert.equal(office.detectOfficeDocumentKind('metrics.xlsx', ''), 'excel');
+  assert.equal(office.detectOfficeDocumentKind('pitch.pptx', ''), 'ppt');
+  assert.equal(office.isOoxmlOfficeDocument('DYE 系列设定集.docx', ''), true);
+  assert.equal(office.isOoxmlOfficeDocument('legacy.doc', 'application/msword'), false);
+
+  // 1. Word (.docx) paragraphs, headings, lists, tables, and embedded media
+  const docxEntries = new Map([
+    ['word/document.xml', [
+      '<w:document><w:body>',
+      '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>DYE 系列设定集</w:t></w:r></w:p>',
+      '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>',
+      '<w:r><w:rPr><w:b/></w:rPr><w:t>核心世界观</w:t></w:r><w:r><w:blip r:embed="rId5"/></w:r></w:p>',
+      '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>角色</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>定位</w:t></w:r></w:p></w:tc></w:tr></w:tbl>',
+      '</w:body></w:document>'
+    ].join('')],
+    ['word/_rels/document.xml.rels', '<Relationships><Relationship Id="rId5" Target="media/cover.png"/></Relationships>']
+  ]);
+  const docxMedia = new Map([['word/media/cover.png', 'data:image/png;base64,AAAA']]);
+  const docxRes = office.renderOoxmlEntriesToHtml('word', docxEntries, docxMedia, 'DYE 系列设定集.docx');
+  assert.equal(docxRes.officeKind, 'word');
+  assert.ok(docxRes.html.includes('<h1>DYE 系列设定集</h1>'));
+  assert.ok(docxRes.html.includes('<strong>核心世界观</strong>'));
+  assert.ok(docxRes.html.includes('src="data:image/png;base64,AAAA"'));
+  assert.ok(docxRes.html.includes('<td><p>角色</p></td>'));
+  assert.ok(docxRes.plainText.includes('DYE 系列设定集') && docxRes.plainText.includes('角色\t定位'));
+
+  // 2. Excel (.xlsx) multi-sheet tabs, shared strings, sparse columns, merged cells, and percent/date formats
+  const xlsxEntries = new Map([
+    ['xl/workbook.xml', '<workbook><sheets><sheet name="概览" sheetId="1" r:id="rId1"/><sheet name="明细" sheetId="2" r:id="rId2"/></sheets></workbook>'],
+    ['xl/_rels/workbook.xml.rels', '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>'],
+    ['xl/sharedStrings.xml', '<sst><si><t>总营收</t><rPh><t>ZONG</t></rPh></si><si><r><t>完成率</t></r></si></sst>'],
+    ['xl/styles.xml', '<styleSheet><cellXfs><xf numFmtId="0"/><xf numFmtId="10"/></cellXfs></styleSheet>'],
+    ['xl/worksheets/sheet1.xml', '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1" t="s"><v>1</v></c></row><row r="2"><c r="A2"><v>1280</v></c><c r="C2" s="1"><v>0.875</v></c></row></sheetData><mergeCells><mergeCell ref="A1:B1"/></mergeCells></worksheet>'],
+    ['xl/worksheets/sheet2.xml', '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Q4</t></is></c></row></sheetData></worksheet>']
+  ]);
+  const xlsxRes = office.renderOoxmlEntriesToHtml('excel', xlsxEntries, new Map(), 'metrics.xlsx');
+  assert.equal(xlsxRes.officeKind, 'excel');
+  assert.ok(xlsxRes.html.includes('rokSwitchSheet(1)') && xlsxRes.html.includes('概览') && xlsxRes.html.includes('明细'));
+  assert.ok(xlsxRes.html.includes('colspan="2">总营收</td>') && !xlsxRes.html.includes('ZONG'));
+  assert.ok(xlsxRes.html.includes('87.5%') && xlsxRes.html.includes('>Q4<'));
+
+  // 3. PowerPoint (.pptx) ordered slides, titles, bullets, embedded slide image, and speaker notes
+  const pptxEntries = new Map([
+    ['ppt/presentation.xml', '<p:presentation><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst></p:presentation>'],
+    ['ppt/_rels/presentation.xml.rels', '<Relationships><Relationship Id="rId2" Target="slides/slide1.xml"/></Relationships>'],
+    ['ppt/slides/slide1.xml', [
+      '<p:sld><p:cSld><p:spTree>',
+      '<p:sp><p:nvSpPr><p:nvPr><p:ph type="ctrTitle"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>鸿蒙 NEXT 发布路线图</a:t></a:r></a:p></p:txBody></p:sp>',
+      '<p:sp><p:nvSpPr><p:nvPr/></p:nvSpPr><p:txBody><a:p><a:pPr lvl="1"/><a:r><a:rPr b="1"/><a:t>全端原生渲染</a:t></a:r></a:p></p:txBody></p:sp>',
+      '<p:pic><p:blipFill><a:blip r:embed="rIdImg"/></p:blipFill></p:pic>',
+      '</p:spTree></p:cSld></p:sld>'
+    ].join('')],
+    ['ppt/slides/_rels/slide1.xml.rels', '<Relationships><Relationship Id="rIdImg" Target="../media/slide1.png"/><Relationship Id="rIdNotes" Target="../notesSlides/notesSlide1.xml"/></Relationships>'],
+    ['ppt/notesSlides/notesSlide1.xml', '<p:notes><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type="body"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>演讲备注内容</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>']
+  ]);
+  const pptxRes = office.renderOoxmlEntriesToHtml('ppt', pptxEntries, new Map([['ppt/media/slide1.png', 'data:image/png;base64,BBBB']]), 'roadmap.pptx');
+  assert.equal(pptxRes.officeKind, 'ppt');
+  assert.ok(pptxRes.html.includes('Slide 1 / 1') && pptxRes.html.includes('鸿蒙 NEXT 发布路线图'));
+  assert.ok(pptxRes.html.includes('<strong>全端原生渲染</strong>') && pptxRes.html.includes('演讲备注内容'));
+  assert.ok(pptxRes.html.includes('data:image/png;base64,BBBB'));
+
+  // 4. ShareExtension avatarStyle + stacked group avatar parity
+  const sharePage = readEts(path.join(ETS_ROOT, 'extensions/share/ShareTargetPage.ets'));
+  const shareAbility = readEts(path.join(ETS_ROOT, 'extensions/share/RokShareExtensionAbility.ets'));
+  const rokAvatar = readEts(path.join(ETS_ROOT, 'components/common/RokAvatar.ets'));
+  assert.ok(
+    sharePage.includes('core.refreshExtensionState(') &&
+    sharePage.includes('this.ui.avatarStyle = normalizedStyle') &&
+    sharePage.includes('styleOverride: this.avatarStyle') &&
+    sharePage.includes('rosterAgents: this.agents') &&
+    sharePage.includes('registerRokComponentHosts(') &&
+    sharePage.includes('core.getUserProfile()'),
+    'ShareTargetPage must refresh extension preferences from disk, sync avatarStyle/themeMode, and supply group roster + user profile to RokAvatar'
+  );
+  assert.ok(
+    shareAbility.includes('onConfigurationUpdate(') && shareAbility.includes('COLOR_MODE_DARK'),
+    'RokShareExtensionAbility must sync system dark mode into RokUiStateV2'
+  );
+  assert.ok(
+    rokAvatar.includes('styleOverride: this.styleOverride') && rokAvatar.includes('rosterAgents'),
+    'RokAvatar group cluster must propagate styleOverride and accept explicit rosterAgents'
+  );
+});
+
+test('Batch 1 upstream 1.7.x parity: Muse task progress capsule & drawer, proactive interactions, AI settings deep-link router, and About & Disclaimer page', () => {
+  const routeMap = JSON.parse(fs.readFileSync(path.join(HARMONY_NEXT_ROOT, 'entry/src/main/resources/base/profile/route_map.json'), 'utf8'));
+  for (const [name, fn] of [
+    ['tasks', 'TaskProgressRouteBuilder'],
+    ['proactive', 'ProactiveSettingsRouteBuilder'],
+    ['about', 'AboutRokBotRouteBuilder']
+  ]) {
+    assert.ok(routeMap.routerMap.some(r => r.name === name && r.buildFunction === fn), `route_map.json must register ${name} -> ${fn}`);
+  }
+
+  const headerOverlay = readEts(path.join(ETS_ROOT, 'features/chat/TranscriptHeaderOverlay.ets'));
+  assert.ok(headerOverlay.includes('MuseTaskProgressCapsule') && headerOverlay.includes('showInlineHeaderCapsule') && headerOverlay.includes('showDroppedBelowCapsule'),
+    'TranscriptHeaderOverlay must render inline right-aligned task progress capsule and drop below header when space is tight');
+
+  const taskSheet = readEts(path.join(ETS_ROOT, 'features/tasks/TaskProgressSheet.ets'));
+  assert.ok(
+    taskSheet.includes('mutateAgentTask') &&
+    taskSheet.includes('nudgeAgentTask') &&
+    taskSheet.includes('Repeat<AgentTaskStepItem>') &&
+    taskSheet.includes('.swipeAction({') &&
+    taskSheet.includes('Checkbox({'),
+    'TaskProgressSheet must support task step mutations, worker nudges, native Checkbox, and native swipeAction'
+  );
+
+  const proactiveSheet = readEts(path.join(ETS_ROOT, 'features/proactive/ProactiveSettingsSheet.ets'));
+  assert.ok(
+    proactiveSheet.includes('getProactiveSettings') &&
+    proactiveSheet.includes('triggerProactiveTest') &&
+    proactiveSheet.includes('RokChoiceSheet({') &&
+    proactiveSheet.includes('TimePicker({') &&
+    proactiveSheet.includes('Slider({') &&
+    proactiveSheet.includes('RokSegmentControl({'),
+    'ProactiveSettingsSheet must use native TimePicker, Slider, RokSegmentControl (CapsuleSegmentButtonV2), and RokChoiceSheet'
+  );
+
+  const aboutSheet = readEts(path.join(ETS_ROOT, 'features/about/AboutRokBotSheet.ets'));
+  assert.ok(aboutSheet.includes('github.com/hongfaqiu/rokbot') && aboutSheet.includes('github.com/qq124414/RokBot-for-HarmonyOS-NEXT') && showsText(aboutSheet, '免责声明', 'Disclaimer'),
+    'AboutRokBotSheet must display upstream + HarmonyOS NEXT GitHub links and noncommercial disclaimer');
+
+  const mdView = readEts(path.join(ETS_ROOT, 'components/markdown/RokMarkdownView.ets'));
+  const entryAbility = readEts(path.join(ETS_ROOT, 'entryability/EntryAbility.ets'));
+  assert.ok(mdView.includes('tryOpenSettingsLink(') && entryAbility.includes('parseRokSettingsDeepLink('),
+    'RokMarkdownView and EntryAbility must route settings deep links directly to native sheets');
+});
+
+test('Batch 2 upstream 1.7.x parity: Voice Call 2.0 per-Bot voice & speed selector, sample preview, in-call gear sheet, and saved voice-call transcript replay card', () => {
+  const voicePrefSheet = readEts(path.join(ETS_ROOT, 'features/voice/VoicePreferenceSheet.ets'));
+  assert.ok(
+    voicePrefSheet.includes('getVoiceOptions()') &&
+    voicePrefSheet.includes('saveBotVoicePreference(') &&
+    voicePrefSheet.includes('previewVoiceSample(') &&
+    voicePrefSheet.includes('Slider({') &&
+    voicePrefSheet.includes('Radio({') &&
+    voicePrefSheet.includes('RokSegmentControl({') &&
+    voicePrefSheet.includes('ReplaceSymbolEffect'),
+    'VoicePreferenceSheet must use native HarmonyOS Slider, Radio, CapsuleSegmentButtonV2, and ReplaceSymbolEffect for voice & 0.5x-2.0x speed selection and sample preview'
+  );
+
+  const voiceOverlay = readEts(path.join(ETS_ROOT, 'features/voice/VoiceCallOverlay.ets'));
+  assert.ok(
+    voiceOverlay.includes('sys.symbol.gearshape') &&
+    voiceOverlay.includes('VoicePreferenceSheet({') &&
+    voiceOverlay.includes('.bindSheet(this.voiceSettingsOpen'),
+    'VoiceCallOverlay must expose top-right gear button opening live VoicePreferenceSheet via native bindSheet'
+  );
+
+  const botProfile = readEts(path.join(ETS_ROOT, 'features/chat/BotProfilePage.ets'));
+  assert.ok(
+    showsText(botProfile, '语音通话与音色', 'Voice Call & Voice') &&
+    botProfile.includes('.bindSheet(this.voicePrefSheetOpen'),
+    'BotProfilePage must expose per-Bot Voice Call & Voice entry on a sibling native bindSheet'
+  );
+
+  const msgItem = readEts(path.join(ETS_ROOT, 'features/chat/MessageItemView.ets'));
+  assert.ok(
+    msgItem.includes("this.cur.cardKind === 'voice-call'") &&
+    msgItem.includes('MessageVoiceCallCard({') &&
+    msgItem.includes('replayVoiceCallTurn(') &&
+    msgItem.includes('getVoiceCallRecord('),
+    'MessageItemView + MessageVoiceCallCard must render saved voice-call transcript receipts with lazy turn hydration and circular turn audio replay'
+  );
+});
+
+test('Batch 3 upstream 1.7.x parity: multi-account hardware vault & fast switch, Tailcat direct auto-fallback, granular tenant permissions, force model reload, and TTFT / tok/s metrics', () => {
+  const profileSheet = readEts(path.join(ETS_ROOT, 'features/profile/ProfileSheet.ets'));
+  assert.ok(
+    showsText(profileSheet, '已保存账号与 Host', 'Saved Accounts & Hosts') &&
+    showsText(profileSheet, '添加其他账号或 Host', 'Add Another Account or Host') &&
+    profileSheet.includes('acctStore.switchAccount(') &&
+    profileSheet.includes('.swipeAction({') &&
+    showsText(profileSheet, '当前账号权限与模型策略', 'Account Permissions & Model Policy'),
+    'ProfileSheet must expose hardware-backed multi-account switcher with native swipeAction removal and member permission policy summary'
+  );
+
+  const pairingScreen = readEts(path.join(ETS_ROOT, 'features/pairing/PairingScreen.ets'));
+  assert.ok(
+    showsText(pairingScreen, '快速切回已保存账号', 'Quick Switch Saved Account') &&
+    pairingScreen.includes('quickSwitchAccount('),
+    'PairingScreen must allow one-tap quick switch back to saved vault accounts when adding a new account'
+  );
+
+  const connSettings = readEts(path.join(ETS_ROOT, 'features/pairing/ConnectionSettingsSheet.ets'));
+  assert.ok(
+    showsText(connSettings, '优先使用 Tailcat 直连', 'Prefer Tailcat Direct') &&
+    connSettings.includes('setPreferTailcat(') &&
+    showsText(connSettings, '公网自动回退', 'Public Fallback'),
+    'ConnectionSettingsSheet must expose Prefer Tailcat Direct toggle and live Tailcat / Public Fallback route badge'
+  );
+
+  const agentList = readEts(path.join(ETS_ROOT, 'features/chat/AgentListPane.ets'));
+  assert.ok(
+    agentList.includes('acctStore.sidebarSections') &&
+    agentList.includes('toggleSidebarSectionCollapsed(') &&
+    agentList.includes('canCreateBotsPermission(') &&
+    agentList.includes('maxBotsQuota('),
+    'AgentListPane must support per-account synced sidebarSections and enforce createBots / maxBots tenant permissions on 0-Bot empty state and New Chat button'
+  );
+
+  const headerOverlay = readEts(path.join(ETS_ROOT, 'features/chat/TranscriptHeaderOverlay.ets'));
+  const botProfile = readEts(path.join(ETS_ROOT, 'features/chat/BotProfilePage.ets'));
+  assert.ok(
+    headerOverlay.includes('canUseVoicePermission(') &&
+    headerOverlay.includes('canUseVirtualComputerPermission(') &&
+    botProfile.includes('canMemberSwitchModelInChat(') &&
+    botProfile.includes('memberModelSheetOpen'),
+    'TranscriptHeaderOverlay and BotProfilePage must gate voice/computer actions on granular permissions and allow in-chat member model switching from allowedProfileIds'
+  );
+
+  const modelSheet = readEts(path.join(ETS_ROOT, 'features/models/ModelConfigSheet.ets'));
+  assert.ok(
+    modelSheet.includes('forceReloadModelConfig(') &&
+    modelSheet.includes("this.reloadState.status === 'waiting'") &&
+    modelSheet.includes('this.getUIContext().showAlertDialog('),
+    'ModelConfigSheet must surface waiting reload status and native confirmation dialog for POST /local/model/reload/force'
+  );
+
+  const usageSheet = readEts(path.join(ETS_ROOT, 'features/usage/UsageDashboardSheet.ets'));
+  assert.ok(
+    showsText(usageSheet, '平均首字延迟 (TTFT)', 'Avg First Token (TTFT)') &&
+    showsText(usageSheet, '生成吞吐 (tok/s)', 'Throughput (tok/s)') &&
+    usageSheet.includes('formatTtftDuration(') &&
+    usageSheet.includes('formatThroughputTps('),
+    'UsageDashboardSheet must display avg/P50 TTFT and decode-only tok/s throughput cards and breakdown metrics'
+  );
+});
+
+test('Batch 4 upstream 1.7.x parity: per-Bot execution Box switcher, Instabox cooling status, connection speedtest, ReactToMessage reaction badges, and auto-approve audit log', () => {
+  const computersSheet = readEts(path.join(ETS_ROOT, 'features/computers/ComputersSheet.ets'));
+  assert.ok(
+    computersSheet.includes('getExecutionBoxesState(') &&
+    computersSheet.includes('setBotExecutionBox(') &&
+    computersSheet.includes('isInstaboxCooling(') &&
+    showsText(computersSheet, 'Instabox 云主机冷却唤醒中', 'Instabox Machine Cooling Down') &&
+    computersSheet.includes('ConnectionSpeedtestCard()'),
+    'ComputersSheet must expose per-Bot Execution Box switcher, distinguish Instabox cooling vs 503 unreachable, and embed ConnectionSpeedtestCard'
+  );
+
+  const speedCard = readEts(path.join(ETS_ROOT, 'features/diagnostics/ConnectionSpeedtestCard.ets'));
+  const diagSheet = readEts(path.join(ETS_ROOT, 'features/diagnostics/DiagnosticsSheet.ets'));
+  assert.ok(
+    speedCard.includes('runConnectionSpeedtest(') &&
+    speedCard.includes('ProgressType.Ring') &&
+    speedCard.includes('NumericTextTransition') &&
+    diagSheet.includes('ConnectionSpeedtestCard()'),
+    'ConnectionSpeedtestCard must use native ProgressType.Ring + NumericTextTransition and mount inside DiagnosticsSheet'
+  );
+
+  const msgItem = readEts(path.join(ETS_ROOT, 'features/chat/MessageItemView.ets'));
+  assert.ok(
+    msgItem.includes('MessageReactionBadgesRow({') &&
+    msgItem.includes('this.cur.reactions') &&
+    msgItem.includes('aggregatedPills'),
+    'MessageItemView + MessageReactionBadgesRow must aggregate and render ReactToMessage reaction pills beneath bubbles'
+  );
+
+  const vaultSheet = readEts(path.join(ETS_ROOT, 'features/vault/VaultSheet.ets'));
+  assert.ok(
+    vaultSheet.includes('listAutoApproveAudit(') &&
+    vaultSheet.includes('RokSegmentControl({') &&
+    showsText(vaultSheet, '审批审计日志', 'Audit Log'),
+    'VaultSheet must expose Auto-Approve Audit Log tab via native RokSegmentControl (CapsuleSegmentButtonV2)'
+  );
+});
+
+test('host-patch v1.1.0 Docker 29+ BuildKit compatibility, sudo env discovery, and clean root-owned tar packaging', async () => {
+  const installSh = fs.readFileSync(path.join(HARMONY_NEXT_ROOT, 'host-patch/install.sh'), 'utf8');
+  assert.equal(/FROM\s+\$\{?BASE_IMAGE_ID\}?/.test(installSh), false, 'install.sh must not pass raw sha256 digest in Dockerfile FROM (breaks BuildKit on containerd image store)');
+  assert.ok(installSh.includes('FROM ${BUILD_BASE_TAG}'), 'install.sh must tag a local BUILD_BASE_TAG for Dockerfile FROM');
+  assert.ok(installSh.includes('SUDO_USER'), 'install.sh must resolve invoking SUDO_USER home directory when searching for ~/rokbot/.env');
+  assert.ok(installSh.indexOf('if [[ -n "$BASE_LABEL_IMAGE" ]]') < installSh.indexOf('elif docker image inspect "$BACKUP_TAG"'), 'uninstall must prefer exact BASE_LABEL_IMAGE before BACKUP_TAG');
+
+  const packSh = fs.readFileSync(path.join(HARMONY_NEXT_ROOT, 'host-patch/pack.sh'), 'utf8');
+  assert.ok(packSh.includes('--no-xattrs') && packSh.includes('--uname root'), 'pack.sh must strip macOS xattrs and normalize archive ownership to root');
+
+  const tarBytes = fs.readFileSync(path.join(HARMONY_NEXT_ROOT, 'host-patch/rokbot-harmony-host-patch.tar.gz'));
+  const zlib = await import('node:zlib');
+  const gunzipped = zlib.gunzipSync(tarBytes).toString('latin1');
+  assert.equal(gunzipped.includes('com.apple.provenance'), false, 'packed tarball must not contain macOS com.apple.provenance extended headers');
+});
+
+test('HarmonyOS NEXT polish parity: voice-call record hydration, TaskProgress/Proactive UI fixes, Bot List live Task Progress button, avatars & reusable native kit', () => {
+  // 1. i18n resource parity: exact base vs en_US key set + every $r('app.string.*') resolves
+  const zhKeys = Object.keys(zhStrings).sort();
+  const enKeys = Object.keys(enStrings).sort();
+  assert.deepEqual(zhKeys, enKeys, 'base and en_US string.json must have identical key sets');
+  for (const file of walkFiles(ETS_ROOT, '.ets')) {
+    const src = fs.readFileSync(file, 'utf8');
+    const rel = path.relative(ETS_ROOT, file);
+    for (const match of src.matchAll(/\$r\('app\.string\.(\w+)'\)/g)) {
+      assert.ok(match[1] in zhStrings, `${rel} references missing string resource app.string.${match[1]}`);
+    }
+  }
+
+  // 2. No reinvented wheels: native SubHeaderV2 / Badge / bindSheet chrome instead of custom look-alikes
+  const surfaceKit = readEts(path.join(ETS_ROOT, 'components/common/RokSurfaceKit.ets'));
+  assert.ok(
+    surfaceKit.includes('export struct RokCircleIconButton') &&
+    surfaceKit.includes('@Param strokeColor:') &&
+    !surfaceKit.includes('@Param borderColor:') &&
+    surfaceKit.includes('Badge({') &&
+    !surfaceKit.includes('.systemMaterial(') &&
+    !surfaceKit.includes('export struct RokSectionHeader'),
+    'RokCircleIconButton must use native Badge overlays and never stack systemMaterial on Button (blue fill regression); section headers use native SubHeaderV2'
+  );
+  const botKit = readEts(path.join(ETS_ROOT, 'components/common/RokBotComponents.ets'));
+  assert.ok(
+    botKit.includes('export struct RokBotAvatar') && !botKit.includes('export struct RokBotPill'),
+    'RokBotComponents keeps the avatar resolver; bot chips use native Button + Badge'
+  );
+  assert.ok(
+    !fs.existsSync(path.join(ETS_ROOT, 'components/common/RokLiveTaskDockBar.ets')),
+    'custom RokLiveTaskDockBar must stay removed'
+  );
+  const pageHeader = readEts(path.join(ETS_ROOT, 'components/common/RokPageHeader.ets'));
+  assert.ok(
+    !pageHeader.includes('isModalSheet') && pageHeader.includes('ButtonType.Circle'),
+    'RokPageHeader is a pushed-page header only; modal sheets use native bindSheet title/showClose'
+  );
+  for (const file of walkFiles(ETS_ROOT, '.ets')) {
+    const src = fs.readFileSync(file, 'utf8');
+    assert.ok(!src.includes('RokSectionHeader('), `${path.relative(ETS_ROOT, file)} must use native SubHeaderV2`);
+  }
+
+  // 3. Voice call record preservation, hydration & native UI (fixes 00:00 + missing turns)
+  const mergeHelper = readEts(path.join(ETS_ROOT, 'state/RokTranscriptMergeHelper.ets'));
+  const deltaProc = readEts(path.join(ETS_ROOT, 'state/RokRealtimeDeltaProcessor.ets'));
+  const appStore = readEts(path.join(ETS_ROOT, 'state/RokAppStore.ets'));
+  assert.ok(
+    mergeHelper.includes('export function mergePreservedVoiceCallState') &&
+    mergeHelper.includes('export class VoiceCallHydrationController') &&
+    mergeHelper.includes('(a.voiceCallId ?? \'\') !== (b.voiceCallId ?? \'\')') &&
+    mergeHelper.includes('(a.voiceCallDurationMs ?? 0) !== (b.voiceCallDurationMs ?? 0)') &&
+    deltaProc.includes('mergePreservedVoiceCallState(') &&
+    appStore.includes('hydrateVoiceCallRecord(') &&
+    appStore.includes('schedulePostVoiceCallReconcile('),
+    'Transcript merge, realtime delta processor, and store must compare, preserve, and hydrate voice call metadata & turns'
+  );
+  const voiceCard = readEts(path.join(ETS_ROOT, 'features/chat/cards/MessageVoiceCallCard.ets'));
+  const voiceOverlay = readEts(path.join(ETS_ROOT, 'features/voice/VoiceCallOverlay.ets'));
+  const voicePref = readEts(path.join(ETS_ROOT, 'features/voice/VoicePreferenceSheet.ets'));
+  assert.ok(
+    voiceCard.includes("@Monitor('entry')") &&
+    voiceCard.includes('RokBotAvatar({') &&
+    voiceCard.includes('ButtonType.Circle') &&
+    voiceCard.includes('expandRevealTransition()') &&
+    !voiceCard.includes('animateTo(') &&
+    voiceOverlay.includes('RokBotAvatar({') &&
+    voiceOverlay.includes('schedulePostVoiceCallReconcile(') &&
+    voicePref.includes('RokBotAvatar({') &&
+    voicePref.includes('SubHeaderV2({'),
+    'Voice card, overlay, and preference sheet must adopt RokBotAvatar, native buttons/transitions, and post-call hydration'
+  );
+
+  // 4. TaskProgressSheet: native sheet chrome, shared floating-glass tokens, no fixed-height CARD items
+  const shell = readEts(path.join(ETS_ROOT, 'features/chat/WorkspaceShell.ets'));
+  const taskSheet = readEts(path.join(ETS_ROOT, 'features/tasks/TaskProgressSheet.ets'));
+  const proactiveSheet = readEts(path.join(ETS_ROOT, 'features/proactive/ProactiveSettingsSheet.ets'));
+  assert.ok(
+    shell.includes('this.taskDrawerSheetOptions()') &&
+    shell.includes('showClose: true') &&
+    shell.includes("title: RBL($r('app.string.b1_task_progress_title')") &&
+    shell.includes('detents: [SheetSize.MEDIUM, SheetSize.LARGE]') &&
+    shell.includes('preferType: this.ws.isSplitNav ? SheetType.SIDE : SheetType.BOTTOM') &&
+    shell.includes('backgroundColor: RokColor.glassFloating') &&
+    shell.includes('borderColor: RokColor.glassBorder') &&
+    !shell.includes('BlurStyle.COMPONENT_ULTRA_THICK'),
+    'Task drawer must use native bindSheet title/close and the shared rok_glass_floating surface'
+  );
+  assert.ok(
+    !taskSheet.includes('HdsActionBar') &&
+    !taskSheet.includes('StickyStyle.Header') &&
+    !taskSheet.includes('ListItemStyle.CARD') &&
+    !taskSheet.includes('isModalSheet') &&
+    taskSheet.includes('SubHeaderV2({') &&
+    taskSheet.includes('SubHeaderV2OperationType.BUTTON') &&
+    taskSheet.includes('Badge({') &&
+    taskSheet.includes('ButtonStyleMode.EMPHASIZED') &&
+    taskSheet.includes('RokBotAvatar({') &&
+    taskSheet.includes('RokColor.glassFloating') &&
+    taskSheet.includes('glass: this.isModalDrawer') &&
+    taskSheet.includes('RokSegmentControl({') &&
+    taskSheet.includes('.bindMenu(this.buildMoreActionsMenu())') &&
+    taskSheet.includes('ProgressType.Ring') &&
+    taskSheet.includes('stripToolCallSummarySuffix(') &&
+    taskSheet.includes('getDisplayPlanSteps(') &&
+    taskSheet.includes('clearRememberedPlan(') &&
+    taskSheet.includes('stripInlineMarkdown(') &&
+    taskSheet.includes('extractToolActivityLabels(') &&
+    taskSheet.includes("'clear_closed'"),
+    'TaskProgressSheet must use native SubHeaderV2/Badge/Button styles, shared glass tokens, adaptive-height rows, step-by-step plan memory, and labeled bindMenu'
+  );
+  assert.ok(
+    proactiveSheet.includes('RokBotAvatar({') &&
+    proactiveSheet.includes('SubHeaderV2({') &&
+    proactiveSheet.includes('stripInlineMarkdown(') &&
+    proactiveSheet.includes('showAdvancedCadence'),
+    'ProactiveSettingsSheet must render bot avatars and expose collapsible advanced cadence controls'
+  );
+
+  // 5. Bot List: minimalist top bar; bottom Tasks button reflects live state via native Badge + PulseSymbolEffect
+  const agentList = readEts(path.join(ETS_ROOT, 'features/chat/AgentListPane.ets'));
+  const headerOverlay = readEts(path.join(ETS_ROOT, 'features/chat/TranscriptHeaderOverlay.ets'));
+  const taskStore = readEts(path.join(ETS_ROOT, 'state/RokTaskAndProactiveStore.ets'));
+  const topBarSlice = agentList.slice(agentList.indexOf('export struct AgentListPane'), agentList.indexOf("iconName: 'bell'"));
+  assert.ok(
+    taskStore.includes('export interface GlobalTaskProgressState') &&
+    taskStore.includes('getGlobalTaskState(') &&
+    taskStore.includes('setLiveSyncOwner(') &&
+    !topBarSlice.includes("iconName: 'layers'") &&
+    agentList.includes('get taskBtnState()') &&
+    agentList.includes("iconName: 'layers'") &&
+    agentList.includes('badgeCount: this.taskBtnState.badgeCount') &&
+    agentList.includes('pulse: this.taskBtnState.hasRunning || this.taskBtnState.hasAttention') &&
+    !agentList.includes('.systemMaterial(') &&
+    agentList.includes("setLiveSyncOwner('bot_list', true") &&
+    agentList.includes("setLiveSyncOwner('bot_list', false") &&
+    agentList.includes('openTaskProgressSheet()') &&
+    headerOverlay.includes('inlineCapsuleMaxWidthVp()') &&
+    headerOverlay.includes('.clip(true)'),
+    'AgentListPane keeps a minimalist top bar and a live-state Tasks button in the bottom dock'
+  );
+
+  // 6. Real bot avatars & activity humanization across audited feature sheets
+  for (const rel of [
+    'features/usage/UsageDashboardSheet.ets',
+    'features/group/GroupCreateSheet.ets',
+    'features/push/PushSettingsSheet.ets',
+    'features/models/ModelConfigSheet.ets',
+    'features/vault/VaultSheet.ets',
+    'features/chat/BotProfilePage.ets'
+  ]) {
+    const src = readEts(path.join(ETS_ROOT, rel));
+    assert.ok(
+      src.includes('RokBotAvatar(') || src.includes('RokBotListRow('),
+      `${rel} must render bot avatars via shared RokBot* components`
+    );
+  }
+  const trailCards = readEts(path.join(ETS_ROOT, 'features/chat/cards/MessageToolAndTrailCards.ets'));
+  assert.ok(trailCards.includes('humanizeTaskActivity('), 'MessageToolAndTrailCards must humanize tool activity labels');
+
+  // 7. Unified numeric Badge styling (no SDK default red border), step-by-step plan retention, and Thinking Bubble tool calls
+  for (const rel of [
+    'components/common/RokSurfaceKit.ets',
+    'extensions/form/pages/WidgetCard.ets',
+    'features/tasks/TaskProgressSheet.ets'
+  ]) {
+    const src = readEts(path.join(ETS_ROOT, rel));
+    assert.ok(
+      src.includes('borderWidth: 0') &&
+      src.includes('borderColor: Color.Transparent') &&
+      src.includes("color: '#FFFFFF'") &&
+      src.includes('fontWeight: FontWeight.Bold'),
+      `${rel} must unify Badge digit color, weight, and clear SDK default red border`
+    );
+  }
+  assert.ok(
+    !taskSheet.includes("comp_background_emphasize"),
+    'TaskProgressSheet bot switcher pill must use RokColor.blueTint/blueAccent instead of clashing royal blue'
+  );
+  assert.ok(
+    taskStore.includes('getDisplayPlanSteps(') &&
+    taskStore.includes('reconcilePlanMemory(') &&
+    taskStore.includes('clearRememberedPlan('),
+    'RokTaskAndProactiveStore must preserve step-by-step plan progress across completed steps'
+  );
+  const messageItem = readEts(path.join(ETS_ROOT, 'features/chat/MessageItemView.ets'));
+  assert.ok(
+    headerOverlay.includes('@Param liveToolSteps: Array<string> = []') &&
+    headerOverlay.includes('visibleToolSteps()') &&
+    messageItem.includes('thinkingToolCalls()') &&
+    messageItem.includes('approvalToolCalls()') &&
+    messageItem.includes('toolCalls: this.approvalToolCalls()'),
+    'Live and settled tool calls must render inside the chat Thinking Bubble while keeping approval cards separate'
+  );
+});
+
+test('Runs & plans (host-patch 1.2.x): native Progress capsule, run-driven Store, and to-do / history drawer', () => {
+  const capsule = readEts(path.join(ETS_ROOT, 'features/chat/TaskProgressCapsule.ets'));
+  const headerOverlay = readEts(path.join(ETS_ROOT, 'features/chat/TranscriptHeaderOverlay.ets'));
+  assert.ok(
+    capsule.includes('export struct MuseTaskProgressCapsule') &&
+    capsule.includes('ProgressType.Capsule') &&
+    capsule.includes('enableScanEffect:') &&
+    capsule.includes('showDefaultPercentage: false') &&
+    capsule.includes('getMeasureUtils().measureText(') &&
+    !capsule.includes('Row(') && !capsule.includes('SymbolGlyph('),
+    'The task capsule must be the native Progress capsule, not a hand-drawn Row + icon + Text'
+  );
+  assert.ok(headerOverlay.includes("import { MuseTaskProgressCapsule } from './TaskProgressCapsule'") &&
+    !headerOverlay.includes('struct MuseTaskProgressCapsule'), 'TranscriptHeaderOverlay must reuse the shared capsule');
+
+  const taskStore = readEts(path.join(ETS_ROOT, 'state/RokTaskAndProactiveStore.ets'));
+  assert.ok(
+    taskStore.includes('snap.runTasks ?? snap.tasks') && taskStore.includes('runTodoSteps(') &&
+    taskStore.includes('computeRunCapsuleSummary(') &&
+    taskStore.includes('snap.run !== undefined') &&
+    taskStore.includes('runEndSeenAt') &&
+    taskStore.includes('refreshRunHistory(') &&
+    taskStore.includes('cleaned.run = prev.run'),
+    'With a Host that reports runs the Store must use the run (no plan memory) and keep the run when a turn is stopped'
+  );
+
+  const taskSheet = readEts(path.join(ETS_ROOT, 'features/tasks/TaskProgressSheet.ets'));
+  assert.ok(
+    taskSheet.includes("id: 'todo'") &&
+    taskSheet.includes("id: 'history'") &&
+    !taskSheet.includes("id: 'live'") && !taskSheet.includes("id: 'tasks'") &&
+    !taskSheet.includes('buildActivityHeader') &&
+    taskSheet.includes('currentActivityText()') &&
+    taskSheet.includes("run.steps.length > 0 || run.source === 'routine'") &&
+    taskSheet.includes('Repeat<AgentRunStep>') &&
+    taskSheet.includes('Repeat<AgentRun>') &&
+    taskSheet.includes('PulseSymbolEffect') &&
+    taskSheet.includes('automationNextRunMs(') &&
+    taskSheet.includes("handleOpenSecondary('automations'") &&
+    !taskSheet.includes('ForEach('),
+    'The task drawer must be one to-do (run plan or tracked tasks, live step inline, no chat-copy activity list), plus run history and the next routine, with native components'
+  );
+  const autoSheet = readEts(path.join(ETS_ROOT, 'features/automations/AutomationsSheet.ets'));
+  assert.ok(autoSheet.includes('automationNextRunMs('), 'Routine list and drawer must share one next-run helper');
+
+  // P3: the existing Live View shows the run's real plan progress, through the existing LiveViewController.
+  const engine = readEts(path.join(ETS_ROOT, 'state/RokMoodAndCapsuleEngine.ets'));
+  const appStore = readEts(path.join(ETS_ROOT, 'state/RokAppStore.ets'));
+  assert.ok(
+    engine.includes('export function applyRunPlanToCapsule(') &&
+    engine.includes("step.status === 'completed'") &&
+    appStore.includes('applyRunPlanToCapsule(snap, ts.runForAgent(snap.agentId), ts.runTodoForAgent(snap.agentId))') &&
+    appStore.includes('snapshot.run !== null) { this.syncGenerationCapsule(false); }'),
+    'The Live View must follow the run plan and refresh when a run snapshot arrives'
+  );
+});
+
+test('NumericTextTransition is always constructed with options (bare constructor crashes on device: flipDirection of undefined)', () => {
+  for (const file of walkFiles(ETS_ROOT, '.ets')) {
+    const src = fs.readFileSync(file, 'utf8');
+    assert.equal(/new\s+NumericTextTransition\(\s*\)/.test(src), false, `${path.relative(ETS_ROOT, file)} must pass { flipDirection } to NumericTextTransition`);
+  }
+});
+
+test('To-do drawer never names a Host-started run, and its summary follows the same end window as the list', () => {
+  const sheet = readEts(path.join(ETS_ROOT, 'features/tasks/TaskProgressSheet.ets'));
+  const engine = readEts(path.join(ETS_ROOT, 'state/RokMoodAndCapsuleEngine.ets'));
+  const store = readEts(path.join(ETS_ROOT, 'state/RokTaskAndProactiveStore.ets'));
+  const overlay = readEts(path.join(ETS_ROOT, 'features/chat/TranscriptHeaderOverlay.ets'));
+  assert.ok(sheet.includes('runDisplayTitle(run)') && !sheet.includes('run.title.length > 0 ? run.title'), 'Sheet run titles go through runDisplayTitle');
+  assert.ok(engine.includes('runDisplayTitle(run)') && !engine.includes(': run.title)'), 'Capsule label goes through runDisplayTitle');
+  assert.ok(!sheet.includes('this.currentRun() !== null || this.isCurrentBotRunning()'), 'A finished run with no to-do must not keep the summary card');
+  assert.ok(/runTodoForAgent[\s\S]{0,500}isRunEndShown\(run\)/.test(store), 'runTodoForAgent applies the run end window');
+  assert.ok(!overlay.includes('capsuleInBanner'), 'The task capsule stays its own capsule; the background banner does not carry it');
+});
+
+test('host-patch 2.0.x: modular overlay architecture minimizes upstream edits while preserving all HarmonyOS features and run history', () => {
+  const patch = fs.readFileSync(path.join(HARMONY_NEXT_ROOT, 'host-patch/patch-host.mjs'), 'utf8');
+  const ledger = fs.readFileSync(path.join(HARMONY_NEXT_ROOT, 'host-patch/overlay/runtime/run-ledger.mjs'), 'utf8');
+  assert.ok(/const PATCH_VERSION = '2\.0\.\d+';/.test(patch), 'patch-host.mjs must report version 2.0.x');
+  assert.ok(
+    patch.includes("const speedTest = createSpeedTest({ limiter });") &&
+    !patch.includes("throw new Error(\"Invalid internal Host credential\");\n  const harmonyRoutes"),
+    'patch-host.mjs must initialize harmonyRoutes after limiter is declared to avoid TDZ ReferenceError'
+  );
+  assert.ok(patch.includes('attachRunLedger(') && patch.includes('wrapRunnerForRuns(') && patch.includes('wrapHarmonyHostApi('),
+    'patch-host.mjs must delegate run-ledger and host API hooks to overlay modules');
+  for (const eliminated of [
+    'runtime/remote-box.mjs',
+    'runtime/prompt-runtime.mjs',
+    'runtime/local-state-tools.mjs',
+    'runtime/background-recovery.mjs',
+    'server/tasks-proactive-api.mjs',
+    'server/public/locales-en.js',
+  ]) {
+    assert.equal(patch.includes(`'${eliminated}'`), false, `minimized host-patch must not transform ${eliminated}`);
+  }
+  assert.ok(
+    ledger.includes('export function selectRunTasks(') &&
+    ledger.includes('export function runTodoFromTasks(') &&
+    ledger.includes('getRunTodo = () => []') &&
+    ledger.includes('getRunTodo(agentId, publicRun(run))'),
+    'overlay run-ledger must provide selectRunTasks, runTodoFromTasks, and record run to-do on seal'
+  );
+});
+
+test('Upstream v2026.12.07-12.13.3 feature parity: Context Inspector, Message Delete/Multi-Select, Multi-Tenant Scope, Plugins Workbench, and 1.31.0 Skills/Apps stay modular', () => {
+  const routeMap = JSON.parse(fs.readFileSync(path.join(HARMONY_NEXT_ROOT, 'entry/src/main/resources/base/profile/route_map.json'), 'utf8'));
+  for (const [name, fn] of [
+    ['context', 'BotContextRouteBuilder'],
+    ['plugins', 'PluginsMarketplaceRouteBuilder'],
+    ['pluginWorkbench', 'PluginWorkbenchRouteBuilder']
+  ]) {
+    assert.ok(routeMap.routerMap.some(r => r.name === name && r.buildFunction === fn), `route_map.json must register ${name} -> ${fn}`);
+  }
+
+  const newModularFiles = [
+    'features/context/BotContextSheet.ets',
+    'features/context/ContextRingPill.ets',
+    'features/plugins/PluginsMarketplaceSheet.ets',
+    'features/plugins/PluginWorkbenchSheet.ets',
+    'features/chat/MessageActionPopover.ets',
+    'features/chat/MessageMultiSelectBar.ets',
+    'features/chat/MessageQuickReplySheet.ets',
+    'features/chat/TranscriptSelectionController.ets',
+    'features/chat/cards/MessageUpstreamCards.ets',
+    'features/chat/cards/MessageEntryHelpers.ets',
+    'features/connectors/SkillRevisionsSheet.ets',
+    'features/library/PublishedAppsSection.ets'
+  ];
+  for (const rel of newModularFiles) {
+    const full = path.join(ETS_ROOT, rel);
+    assert.ok(fs.existsSync(full), `Expected modular file ${rel}`);
+    const lines = fs.readFileSync(full, 'utf8').split('\n').length;
+    assert.ok(lines <= 600, `${rel} must remain concise and modular (${lines} lines > 600)`);
+  }
+
+  const usageSheet = readEts(path.join(ETS_ROOT, 'features/usage/UsageDashboardSheet.ets'));
+  const modelSheet = readEts(path.join(ETS_ROOT, 'features/models/ModelConfigSheet.ets'));
+  const transcript = readEts(path.join(ETS_ROOT, 'features/chat/TranscriptPane.ets'));
+  const composer = readEts(path.join(ETS_ROOT, 'features/chat/ComposerBar.ets'));
+  const canvasStage = readEts(path.join(ETS_ROOT, 'features/canvas/CanvasStagePage.ets'));
+  assert.ok(usageSheet.includes('canViewAllUsers') && usageSheet.includes('byUser'), 'UsageDashboardSheet must support admin self/all scope toggle');
+  assert.ok(modelSheet.includes('isMemberScope()'), 'ModelConfigSheet must support member-scoped routing');
+  assert.ok(transcript.includes('MessageMultiSelectBar') && transcript.includes('MessageQuickReplySheet') && transcript.includes('deleteTranscriptMessages'),
+    'TranscriptPane must wire inline multi-select delete and quick reply suggestions');
+  assert.ok(composer.includes('fullscreenEditorOpen') && composer.includes('attachLongTextAsDocument') && composer.includes('ContextRingPill'),
+    'ComposerBar must support expandable fullscreen editor, long-text document attachment, and inline ContextRingPill');
+  assert.ok(canvasStage.includes('setCanvasPageSlug') && canvasStage.includes('shareBusyAction') && !canvasStage.includes('ToggleType.Switch'),
+    'CanvasStagePage must support custom page slugs and use explicit loading action buttons instead of a Switch toggle for public access');
+
+  const msgView = fs.readFileSync(path.join(ETS_ROOT, 'features/chat/MessageItemView.ets'), 'utf8');
+  const mdView = fs.readFileSync(path.join(ETS_ROOT, 'components/markdown/RokMarkdownView.ets'), 'utf8');
+  assert.ok(msgView.includes('allowTextSelection: false') && !msgView.includes('CopyOptions.LocalDevice'),
+    'MessageItemView bubbles must disable child CopyOptions.LocalDevice so long-press opens the message context menu');
+  assert.ok(msgView.includes('MessageActionPopover') && msgView.includes('onSelectText') && mdView.includes('@Param allowTextSelection: boolean = true'),
+    'Message bubble must use compact MessageActionPopover with Select Text while keeping document previews selectable by default');
 });

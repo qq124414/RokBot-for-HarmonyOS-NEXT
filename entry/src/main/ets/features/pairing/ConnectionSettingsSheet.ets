@@ -1,5 +1,11 @@
+import { SubHeaderV2, SubHeaderV2Title } from '@kit.ArkUI';
 import { AppSettingsData } from '@rokbot/core';
 import { ActiveSheetKind, RokAppStore } from '../../state/RokAppStore';
+import {
+  canUseVirtualComputerPermission,
+  RokAccountAndPermissionStore
+} from '../../state/RokAccountAndPermissionStore';
+import { RokTaskAndProactiveStore } from '../../state/RokTaskAndProactiveStore';
 import { RokRouteDestination, RokWorkspaceController } from '../../state/RokWorkspaceController';
 import { RokUiStateV2 } from '../../state/RokUiStateV2';
 import { RBL } from '../../theme/RokLocalize';
@@ -10,6 +16,7 @@ import { findAvatarStyleInfo } from '../../components/common/RokBotAvatarData';
 import { RokIcon } from '../../components/common/RokIcon';
 import { RokSegmentControl, RokSegmentItem } from '../../components/common/RokSegmentControl';
 import { RokPageHeader } from '../../components/common/RokPageHeader';
+import { RokStatusBadge } from '../../components/common/RokSurfaceKit';
 
 interface SettingsGroupItem {
   sheet: ActiveSheetKind;
@@ -35,6 +42,9 @@ struct ConnectionSettingsRouteView {
       userAvatarDataUrl: this.store.profile.avatarDataUrl,
       avatarStyle: this.store.settings.avatarStyle,
       onNavigateSheet: (target: ActiveSheetKind) => {
+        if (target === 'proactive') {
+          RokTaskAndProactiveStore.connect().scopedProactiveAgentId = '';
+        }
         this.ws.openPageOrSheet(target);
       },
       onDisconnected: () => {
@@ -56,11 +66,7 @@ struct SettingsSectionGroup {
 
   build() {
     Column({ space: 6 }) {
-      Text(this.label)
-        .fontSize(12)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(RokColor.textSecondary)
-        .padding({ left: 6 })
+      SubHeaderV2({ title: new SubHeaderV2Title({ primaryTitle: this.label }) })
 
       Column() {
         Repeat<SettingsGroupItem>(this.items)
@@ -77,6 +83,7 @@ struct SettingsSectionGroup {
             .width('100%')
             .constraintSize({ minHeight: 52 })
             .padding({ left: 16, right: 14, top: 12, bottom: 12 })
+            .clickEffect(RokHarmonyEffects.tactileLight())
             .onClick(() => this.onNavigateSheet(ri.item.sheet))
 
             if (ri.index < this.items.length - 1) {
@@ -113,10 +120,13 @@ export struct ConnectionSettingsSheet {
   @Event onClose: () => void = () => {};
 
   @Local private ui: RokUiStateV2 = RokUiStateV2.connect();
+  @Local private acctStore: RokAccountAndPermissionStore = RokAccountAndPermissionStore.connect();
 
   @Local disconnecting: boolean = false;
   @Local biometricEnabled: boolean = false;
   @Local liveViewEnabled: boolean = true;
+  @Local taskCapsuleEnabled: boolean = true;
+  @Local preferTailcat: boolean = true;
   @Local themeMode: string = 'system';
   @Local languageMode: string = 'system';
 
@@ -128,8 +138,41 @@ export struct ConnectionSettingsSheet {
   aboutToAppear(): void {
     this.biometricEnabled = this.store.settings.biometricLockEnabled;
     this.liveViewEnabled = this.store.settings.liveViewEnabled;
+    this.taskCapsuleEnabled = this.store.settings.showTaskProgressCapsule !== false;
+    this.preferTailcat = this.store.connection.preferTailcat !== false;
     this.themeMode = this.store.settings.themeMode;
     this.languageMode = this.store.settings.language;
+    void this.acctStore.refreshAccounts(this.store.getCore());
+  }
+
+  private hasDualOrTailcatCapability(): boolean {
+    const conn = this.store.connection;
+    return (conn.tailcat || (conn.tailcatLink ?? '').length > 0 || conn.tailcatTarget.length > 0) &&
+      (conn.publicServerUrl ?? '').length > 0;
+  }
+
+  private activeRouteBadgeText(): string {
+    try {
+      const st = this.store.requireCore().getTailcatStatus();
+      if (st.fallbackActive === true || st.routeKind === 'public-fallback') {
+        return RBL($r('app.string.b3_route_public_fallback'));
+      }
+      if (st.routeKind === 'tailcat' || (this.store.connection.tailcat && this.store.connection.preferTailcat !== false)) {
+        return RBL($r('app.string.b3_route_tailcat_direct'));
+      }
+    } catch {}
+    return this.store.connection.tailcat
+      ? RBL($r('app.string.b3_route_tailcat_direct'))
+      : RBL($r('app.string.b3_route_direct_url'));
+  }
+
+  private async handleTogglePreferTailcat(next: boolean): Promise<void> {
+    this.preferTailcat = next;
+    try {
+      const updated = await this.store.requireCore().setPreferTailcat(next);
+      this.store.connection = updated;
+      this.store.notify();
+    } catch {}
   }
 
 
@@ -144,19 +187,25 @@ export struct ConnectionSettingsSheet {
   }
 
   private computerAndNotifyGroup(): Array<SettingsGroupItem> {
-    return [
+    const items: Array<SettingsGroupItem> = [
       { sheet: 'push', icon: 'bell', title: RBL($r('app.string.push_notifications')) },
+      { sheet: 'proactive', icon: 'sparkles', title: RBL($r('app.string.b1_proactive_interactions')) },
       { sheet: 'vault', icon: 'lock', title: RBL($r('app.string.password_vault_rules')) },
       { sheet: 'connectors', icon: 'grid', title: RBL($r('app.string.connected_apps')) },
-      { sheet: 'computers', icon: 'monitor', title: RBL($r('app.string.computers')) }
+      { sheet: 'plugins', icon: 'terminal', title: RBL($r('app.string.plg_title')) }
     ];
+    if (canUseVirtualComputerPermission(this.store.hostStatus)) {
+      items.push({ sheet: 'computers', icon: 'monitor', title: RBL($r('app.string.computers')) });
+    }
+    return items;
   }
 
   private dataAndAboutGroup(): Array<SettingsGroupItem> {
     return [
       { sheet: 'migrate', icon: 'folder', title: RBL($r('app.string.data_migration')) },
       { sheet: 'updater', icon: 'download', title: RBL($r('app.string.app_updates')) },
-      { sheet: 'diagnostics', icon: 'code', title: RBL($r('app.string.connection_diagnostics')) }
+      { sheet: 'diagnostics', icon: 'code', title: RBL($r('app.string.connection_diagnostics')) },
+      { sheet: 'about', icon: 'shield', title: RBL($r('app.string.b1_about_and_disclaimer')) }
     ];
   }
 
@@ -199,7 +248,8 @@ export struct ConnectionSettingsSheet {
       biometricLockEnabled: this.biometricEnabled,
       liveViewEnabled: this.liveViewEnabled,
       voiceAutoPlayTts: this.store.settings.voiceAutoPlayTts,
-      lastCheckedUpdateAtMs: this.store.settings.lastCheckedUpdateAtMs
+      lastCheckedUpdateAtMs: this.store.settings.lastCheckedUpdateAtMs,
+      showTaskProgressCapsule: this.taskCapsuleEnabled
     };
     const savePromise = this.store.applyAppSettings(next);
     this.onSettingsUpdated();
@@ -265,22 +315,26 @@ export struct ConnectionSettingsSheet {
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
                   .constraintSize({ maxWidth: '72%' })
 
-                Text(this.store.isMemberRole() ? RBL($r('app.string.role_member')) : RBL($r('app.string.role_admin')))
-                  .fontSize(11)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.store.isMemberRole() ? RokColor.textSecondary : RokColor.blueAccent)
-                  .padding({ left: 7, right: 7, top: 2, bottom: 2 })
-                  .backgroundColor(this.store.isMemberRole() ? RokColor.inputBg : RokColor.accentSoft)
-                  .borderRadius(99)
+                RokStatusBadge({
+                  text: this.store.isMemberRole() ? RBL($r('app.string.role_member')) : RBL($r('app.string.role_admin')),
+                  tone: this.store.isMemberRole() ? 'neutral' : 'info',
+                  compact: true
+                })
               }
               Text(
-                (this.store.connection.tailcat ? 'Tailcat | ' : '') +
+                this.activeRouteBadgeText() + ' | ' +
                 (this.store.connection.displayServer || this.store.connection.serverUrl)
               )
                 .fontSize(13)
                 .fontColor(RokColor.textSecondary)
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+              if (this.acctStore.savedAccounts.length > 1) {
+                Text(RBL($r('app.string.b3_accounts_count_fmt'), String(this.acctStore.savedAccounts.length)))
+                  .fontSize(11.5)
+                  .fontColor(RokColor.blueAccent)
+              }
             }
             .alignItems(HorizontalAlign.Start)
             .layoutWeight(1)
@@ -292,15 +346,12 @@ export struct ConnectionSettingsSheet {
           .backgroundColor(RokColor.cardBg)
           .borderRadius(18)
           .border({ width: 0.8, color: RokColor.cardBorder })
+          .clickEffect(RokHarmonyEffects.tactileLight())
           .onClick(() => this.onNavigateSheet('profile'))
 
           // Grouped Functional Sections (matching settings-nav.js & Android Settings menu)
           Column({ space: 6 }) {
-            Text(RBL($r('app.string.general_appearance')))
-              .fontSize(12)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(RokColor.textSecondary)
-              .padding({ left: 6 })
+            SubHeaderV2({ title: new SubHeaderV2Title({ primaryTitle: RBL($r('app.string.general_appearance')) }) })
 
             Column({ space: 12 }) {
             Row() {
@@ -399,6 +450,32 @@ export struct ConnectionSettingsSheet {
 
             Row() {
               Column({ space: 2 }) {
+                Text(RBL($r('app.string.b1_show_task_capsule')))
+                  .fontSize(16)
+                  .fontColor(RokColor.textPrimary)
+                Text(RBL($r('app.string.b1_show_task_capsule_desc')))
+                  .fontSize(12)
+                  .fontColor(RokColor.textSecondary)
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+
+              Toggle({ type: ToggleType.Switch, isOn: this.taskCapsuleEnabled })
+                .selectedColor(RokColor.purpleSwitch)
+                .onChange((isOn: boolean) => {
+                  this.taskCapsuleEnabled = isOn;
+                  void this.persistSettings();
+                })
+            }
+            .width('100%')
+
+            Row()
+              .width('100%')
+              .height(0.6)
+              .backgroundColor(RokColor.divider)
+
+            Row() {
+              Column({ space: 2 }) {
                 Text(RBL($r('app.string.biometric_app_lock')))
                   .fontSize(16)
                   .fontColor(RokColor.textPrimary)
@@ -417,6 +494,33 @@ export struct ConnectionSettingsSheet {
                 })
             }
             .width('100%')
+
+            if (this.hasDualOrTailcatCapability()) {
+              Row()
+                .width('100%')
+                .height(0.6)
+                .backgroundColor(RokColor.divider)
+
+              Row() {
+                Column({ space: 2 }) {
+                  Text(RBL($r('app.string.b3_prefer_tailcat_title')))
+                    .fontSize(16)
+                    .fontColor(RokColor.textPrimary)
+                  Text(RBL($r('app.string.b3_prefer_tailcat_desc')))
+                    .fontSize(12)
+                    .fontColor(RokColor.textSecondary)
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+
+                Toggle({ type: ToggleType.Switch, isOn: this.preferTailcat })
+                  .selectedColor(RokColor.purpleSwitch)
+                  .onChange((isOn: boolean) => {
+                    void this.handleTogglePreferTailcat(isOn);
+                  })
+              }
+              .width('100%')
+            }
           }
             .width('100%')
             .padding(16)

@@ -1,8 +1,10 @@
 import { common } from '@kit.AbilityKit';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { DiscoveredHost } from '@rokbot/core';
+import { DiscoveredHost, SavedAccountItem } from '@rokbot/core';
 import { RokAppStore } from '../../state/RokAppStore';
+import { RokAccountAndPermissionStore } from '../../state/RokAccountAndPermissionStore';
+import { RokWorkspaceController } from '../../state/RokWorkspaceController';
 import { RokUiStateV2 } from '../../state/RokUiStateV2';
 import { RBL } from '../../theme/RokLocalize';
 import { RokColor } from '../../theme/RokTheme';
@@ -15,6 +17,8 @@ export struct PairingScreen {
   @Event onPairedSuccess: () => void = () => {};
 
   @Local private ui: RokUiStateV2 = RokUiStateV2.connect();
+  @Local private acctStore: RokAccountAndPermissionStore = RokAccountAndPermissionStore.connect();
+  private readonly ws: RokWorkspaceController = RokWorkspaceController.connect();
 
   @Local serverInput: string = '';
   @Local usernameInput: string = '';
@@ -38,6 +42,31 @@ export struct PairingScreen {
     this.allowInsecure = this.store.connection.allowInsecure;
     this.consumePendingPairUri();
     this.startMdns();
+    void this.acctStore.refreshAccounts(this.store.getCore());
+  }
+
+  private savedAccountTitle(acct: SavedAccountItem): string {
+    const u = acct.userName.trim() || acct.userId.trim();
+    const h = acct.hostName.trim();
+    if (u.length > 0 && h.length > 0) {
+      return u + ' · ' + h;
+    }
+    return u || h || acct.displayServer || acct.serverUrl;
+  }
+
+  private async quickSwitchAccount(acct: SavedAccountItem): Promise<void> {
+    if (this.busy || this.acctStore.switchingAccountId.length > 0) {
+      return;
+    }
+    this.busy = true;
+    this.errorText = '';
+    const ok = await this.acctStore.switchAccount(this.store, this.ws, acct.accountId);
+    this.busy = false;
+    if (ok) {
+      this.onPairedSuccess();
+    } else {
+      this.errorText = RBL($r('app.string.b3_account_switch_failed_toast'));
+    }
   }
 
   @Monitor('ui.pendingPairUri')
@@ -223,6 +252,59 @@ export struct PairingScreen {
           }
           .alignItems(VerticalAlign.Top)
           .width('100%')
+
+          // Quick-Switch Saved Hardware Vault Accounts (when adding a 2nd account/Host)
+          if (this.acctStore.savedAccounts.length > 0) {
+            Column({ space: 8 }) {
+              Text(RBL($r('app.string.b3_saved_accounts_quick_switch')))
+                .fontSize(12)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(RokColor.textSecondary)
+
+              Repeat<SavedAccountItem>(this.acctStore.savedAccounts)
+                .each((ri: RepeatItem<SavedAccountItem>) => {
+                  Row({ space: 10 }) {
+                    RokIcon({ name: 'lock', iconSize: 16, color: RokColor.blueAccent })
+                    Column({ space: 2 }) {
+                      Text(this.savedAccountTitle(ri.item))
+                        .fontSize(14)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(RokColor.textPrimary)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      Text((ri.item.tailcat ? 'Tailcat · ' : '') + (ri.item.displayServer || ri.item.serverUrl))
+                        .fontSize(12)
+                        .fontColor(RokColor.textSecondary)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    }
+                    .alignItems(HorizontalAlign.Start)
+                    .layoutWeight(1)
+
+                    if (this.acctStore.switchingAccountId === ri.item.accountId) {
+                      LoadingProgress()
+                        .width(16)
+                        .height(16)
+                        .color(RokColor.blueAccent)
+                    } else {
+                      RokIcon({ name: 'chevronRight', iconSize: 16, color: RokColor.textTertiary })
+                    }
+                  }
+                  .width('100%')
+                  .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+                  .backgroundColor(RokColor.cardBg)
+                  .borderRadius(14)
+                  .border({ width: 1, color: RokColor.cardBorder })
+                  .clickEffect(RokHarmonyEffects.tactileLight())
+                  .onClick(() => {
+                    void this.quickSwitchAccount(ri.item);
+                  })
+                })
+                .key((acct: SavedAccountItem) => 'pair_acct_' + acct.accountId)
+            }
+            .alignItems(HorizontalAlign.Start)
+            .width('100%')
+          }
 
           // Discovered LAN Hosts via mDNS
           if (this.discoveredHosts.length > 0) {

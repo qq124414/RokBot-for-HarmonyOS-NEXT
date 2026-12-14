@@ -4,7 +4,7 @@ import { webview } from '@kit.ArkWeb';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { notificationManager } from '@kit.NotificationKit';
-import { getRokCore } from '@rokbot/core';
+import { getRokCore, parseRokSettingsDeepLink } from '@rokbot/core';
 import { initRokImageCache } from '../components/common/RokCachedImage';
 import { initRokInlineWebCache } from '../components/common/RokInlineWebCard';
 import { RokAppStore } from '../state/RokAppStore';
@@ -80,6 +80,7 @@ export default class EntryAbility extends UIAbility {
   private bgSuspendDelayId: number = -1;
   private bufferedAgentId: string = '';
   private bufferedPairUri: string = '';
+  private bufferedSettingsRoute: string = '';
 
   private releaseSuspendDelay(): void {
     if (this.bgSuspendDelayId >= 0) {
@@ -97,8 +98,13 @@ export default class EntryAbility extends UIAbility {
       const m = AGENT_LINK_RE.exec(uri);
       if (m && m.length > 1) {
         this.bufferedAgentId = m[1];
-      } else if (PAIR_APP_LINK_RE.test(uri)) {
-        this.bufferedPairUri = uri;
+      } else {
+        const settingsRoute = parseRokSettingsDeepLink(uri);
+        if (settingsRoute.length > 0) {
+          this.bufferedSettingsRoute = settingsRoute;
+        } else if (PAIR_APP_LINK_RE.test(uri)) {
+          this.bufferedPairUri = uri;
+        }
       }
     }
     const rawAgent = want.parameters?.['agentId'];
@@ -117,6 +123,11 @@ export default class EntryAbility extends UIAbility {
     if (this.bufferedPairUri.length > 0) {
       ui.pendingPairUri = this.bufferedPairUri;
       this.bufferedPairUri = '';
+    }
+    if (this.bufferedSettingsRoute.length > 0) {
+      ui.pendingSettingsRoute = this.bufferedSettingsRoute;
+      ui.pendingSettingsSeq = Date.now();
+      this.bufferedSettingsRoute = '';
     }
   }
 

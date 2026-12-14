@@ -1,5 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import {
+  AgentTaskProgressSnapshot,
   AppSettingsData,
   AttachmentTextPreview,
   BackgroundTaskInfo,
@@ -16,6 +17,8 @@ import {
   isSettledApprovalStatus,
   ModelConfigState,
   normalizeApprovalStatus,
+  parsePluginLinkUrl,
+  parseRokSettingsDeepLink,
   RokAgentSummary,
   SseFrame,
   StreamCallbacks,
@@ -26,7 +29,8 @@ import {
   TranscriptToolCall,
   TranscriptWindowPage,
   TransportState,
-  UserProfileData
+  UserProfileData,
+  VoiceCallRecord
 } from '@rokbot/core';
 import { normalizeAvatarStyle } from '../components/common/RokBotAvatarData';
 import { warmInlineWebCardsForEntries } from '../components/common/RokInlineWebCard';
@@ -42,7 +46,7 @@ import {
   IRokInlineWebHost,
   registerRokComponentHosts
 } from './RokComponentHostBridge';
-import { LiveCapsuleSnapshot, RokMoodAndCapsuleEngine } from './RokMoodAndCapsuleEngine';
+import { applyRunPlanToCapsule, LiveCapsuleSnapshot, RokMoodAndCapsuleEngine } from './RokMoodAndCapsuleEngine';
 import {
   LOCAL_ANSWERS_PREF,
   READ_STATE_PREF,
@@ -66,9 +70,18 @@ import {
   scanTranscriptAttentionFlags,
   sortAgentRoster,
   stampTranscriptEntriesRenderKeys,
-  transcriptEntriesContainPreview
+  transcriptEntriesContainPreview,
+  VoiceCallHydrationController
 } from './RokTranscriptMergeHelper';
 import { RokUiStateV2 } from './RokUiStateV2';
+import {
+  isHostModelAdminStatus,
+  isMemberModelScopeStatus,
+  isMemberRoleStatus,
+  RokAccountAndPermissionStore
+} from './RokAccountAndPermissionStore';
+import { RokTaskAndProactiveStore } from './RokTaskAndProactiveStore';
+import { RokWorkspaceController } from './RokWorkspaceController';
 import {
   RokReplyNotificationDeduper,
   syncHomeScreenWidgetCards
@@ -98,7 +111,13 @@ export type ActiveSheetKind =
   | 'migrate'
   | 'updater'
   | 'diagnostics'
-  | 'search';
+  | 'search'
+  | 'tasks'
+  | 'proactive'
+  | 'context'
+  | 'plugins'
+  | 'pluginWorkbench'
+  | 'about';
 
 export interface RokEntryStreamListener {
   onEntryUpdated: (entry: TranscriptEntry) => void;
@@ -131,6 +150,7 @@ export class RokAppStore implements
   private readonly notificationDeduper: RokReplyNotificationDeduper = new RokReplyNotificationDeduper();
   private entryListeners: Map<string, Array<RokEntryStreamListener>> = new Map<string, Array<RokEntryStreamListener>>();
   private reconcileTimers: Map<string, number> = new Map<string, number>();
+  private readonly voiceHydrator: VoiceCallHydrationController = new VoiceCallHydrationController();
   private inFlightTranscript: Set<string> = new Set<string>();
   private queuedTranscript: Set<string> = new Set<string>();
   private inFlightRoster: boolean = false;
@@ -183,7 +203,8 @@ export class RokAppStore implements
     biometricLockEnabled: false,
     liveViewEnabled: true,
     voiceAutoPlayTts: false,
-    lastCheckedUpdateAtMs: 0
+    lastCheckedUpdateAtMs: 0,
+    showTaskProgressCapsule: true
   };
 
   @Trace hostStatus: HostLocalStatus = {
@@ -257,6 +278,31 @@ export class RokAppStore implements
     const resolved = this.resolveTranscriptAttachment(agentId, attachment);
     return this.requireCore().readAttachmentTextPreview(agentId, resolved);
   }
+  tryOpenSettingsLink(rawUrl: string): boolean {
+    const pluginRef = parsePluginLinkUrl(rawUrl);
+    if (pluginRef !== null) {
+      RokWorkspaceController.connect().openPluginWorkbench(pluginRef);
+      return true;
+    }
+    const targetRoute = parseRokSettingsDeepLink(rawUrl);
+    if (targetRoute.length === 0) {
+      return false;
+    }
+    const ui = RokUiStateV2.connect();
+    ui.pendingSettingsRoute = targetRoute;
+    ui.pendingSettingsSeq = Date.now();
+    return true;
+  }
+  onTaskProgressDelta(agentId: string, snapshot: AgentTaskProgressSnapshot | null): void {
+    const taskStore = RokTaskAndProactiveStore.connect();
+    if (snapshot !== null) {
+      taskStore.ingestSnapshot(agentId, snapshot);
+      if (this.moodEngine.ingestToolCallsFromTaskSnapshot(agentId, snapshot)) { this.bumpAvatarMoodRev(); }
+      if (snapshot.run !== undefined && snapshot.run !== null) { this.syncGenerationCapsule(false); }
+    } else if (agentId.length > 0) {
+      void taskStore.refreshAgentTasks(this.core, agentId);
+    }
+  }
   recordAsyncTurnError(agentId: string, combined: string): void {
     this.asyncTurnErrorByAgent.set(agentId, combined);
     this.asyncTurnErrorRev += 1;
@@ -310,38 +356,14 @@ export class RokAppStore implements
     this.bgTracker.syncBoxHandoffs(this);
   }
 
-  ingestBoxStatus(agentId: string, status: ForeverBoxStatus): void {
-    this.bgTracker.ingestBoxStatus(this, agentId, status);
-  }
-
-  isMemberRole(): boolean {
-    return this.hostStatus.role === 'member' || this.hostStatus.hostConfigReadOnly === true;
-  }
-
-  canConfigureModels(): boolean {
-    return this.hostStatus.canConfigureModel !== false && !this.isMemberRole();
-  }
-
-  getAsyncTurnError(agentId: string): string {
-    const _rev = this.asyncTurnErrorRev;
-    if (agentId.length === 0) {
-      return '';
-    }
-    return this.asyncTurnErrorByAgent.get(agentId) ?? '';
-  }
-
-  dismissAsyncTurnError(agentId: string): void {
-    if (agentId.length === 0) {
-      return;
-    }
-    if (this.asyncTurnErrorByAgent.delete(agentId)) {
-      this.asyncTurnErrorRev += 1;
-    }
-  }
-
-  handBackBox(agentId: string): Promise<void> {
-    return this.bgTracker.handBackBox(this, agentId);
-  }
+  ingestBoxStatus(agentId: string, status: ForeverBoxStatus): void { this.bgTracker.ingestBoxStatus(this, agentId, status); }
+  isMemberRole(): boolean { return isMemberRoleStatus(this.hostStatus); }
+  isHostModelAdmin(): boolean { return isHostModelAdminStatus(this.hostStatus); }
+  isMemberModelScope(): boolean { return isMemberModelScopeStatus(this.hostStatus); }
+  canConfigureModels(): boolean { return this.isHostModelAdmin() || this.isMemberModelScope(); }
+  getAsyncTurnError(agentId: string): string { void this.asyncTurnErrorRev; return agentId.length > 0 ? (this.asyncTurnErrorByAgent.get(agentId) ?? '') : ''; }
+  dismissAsyncTurnError(agentId: string): void { if (agentId.length > 0 && this.asyncTurnErrorByAgent.delete(agentId)) this.asyncTurnErrorRev += 1; }
+  handBackBox(agentId: string): Promise<void> { return this.bgTracker.handBackBox(this, agentId); }
 
   onSettleBoxHandoffConfirmed(agentId: string, requestId: string): void {
     const now = Date.now();
@@ -451,9 +473,10 @@ export class RokAppStore implements
     }
   }
 
-  getAgentActivityLabel(agentId: string): string {
-    return this.activityLabelByAgent.get(agentId) ?? '';
-  }
+  getAgentActivityLabel(agentId: string): string { return this.activityLabelByAgent.get(agentId) ?? ''; }
+  getAgentLiveToolSteps(agentId: string): Array<string> { return this.moodEngine.getLiveToolSteps(agentId); }
+  recordLiveToolStep(agentId: string, rawLabel: string): void { this.moodEngine.recordLiveToolStep(agentId, rawLabel); }
+  clearLiveToolSteps(agentId: string): void { this.moodEngine.clearLiveToolSteps(agentId); }
 
   bumpAvatarMoodRev(): void {
     RokUiStateV2.connect().avatarMoodRev += 1;
@@ -576,29 +599,12 @@ export class RokAppStore implements
     void this.syncWidgetCards();
   }
 
-  private loadPersistedReadState(): Promise<void> {
-    return this.readStore.loadPersistedReadState(this.appContext);
-  }
-
-  persistReadState(): Promise<void> {
-    return this.readStore.persistReadState(this.appContext);
-  }
-
-  private loadPersistedLocalAnswers(): Promise<void> {
-    return this.readStore.loadPersistedLocalAnswers(this.appContext);
-  }
-
-  private persistLocalAnswers(): Promise<void> {
-    return this.readStore.persistLocalAnswers(this.appContext);
-  }
-
-  applyLocalResolutionsToEntry(agentId: string, entry: TranscriptEntry, prev?: TranscriptEntry): void {
-    this.readStore.applyLocalResolutionsToEntry(agentId, entry, prev);
-  }
-
-  noteHostBoxResolution(agentId: string, entry: TranscriptEntry): void {
-    this.readStore.noteHostBoxResolution(agentId, entry);
-  }
+  private loadPersistedReadState(): Promise<void> { return this.readStore.loadPersistedReadState(this.appContext); }
+  persistReadState(): Promise<void> { return this.readStore.persistReadState(this.appContext); }
+  private loadPersistedLocalAnswers(): Promise<void> { return this.readStore.loadPersistedLocalAnswers(this.appContext); }
+  private persistLocalAnswers(): Promise<void> { return this.readStore.persistLocalAnswers(this.appContext); }
+  applyLocalResolutionsToEntry(agentId: string, entry: TranscriptEntry, prev?: TranscriptEntry): void { this.readStore.applyLocalResolutionsToEntry(agentId, entry, prev); }
+  noteHostBoxResolution(agentId: string, entry: TranscriptEntry): void { this.readStore.noteHostBoxResolution(agentId, entry); }
 
   private recomputeAgentAttentionFromTranscript(agentId: string): void {
     const entries = this.transcriptsByAgent.get(agentId) ?? [];
@@ -838,6 +844,7 @@ export class RokAppStore implements
     if (this.activeAgentId.length > 0) {
       void this.refreshTranscript(this.activeAgentId);
       this.probeBackgroundTasksForAgent(this.activeAgentId, true);
+      void RokTaskAndProactiveStore.connect().refreshAgentTasks(this.core, this.activeAgentId);
     }
     if (this.viewingChatAgentId.length > 0 && this.appUnlocked) {
       this.markConversationReadNow(this.viewingChatAgentId);
@@ -879,11 +886,9 @@ export class RokAppStore implements
   }
 
   getLiveCapsuleSnapshot(): LiveCapsuleSnapshot | null {
-    return this.moodEngine.buildLiveCapsuleSnapshot(
-      this.agents,
-      this.activeAgentId,
-      this.transcriptsByAgent
-    );
+    const snap = this.moodEngine.buildLiveCapsuleSnapshot(this.agents, this.activeAgentId, this.transcriptsByAgent);
+    const ts = RokTaskAndProactiveStore.connect();
+    return snap === null ? null : applyRunPlanToCapsule(snap, ts.runForAgent(snap.agentId), ts.runTodoForAgent(snap.agentId));
   }
 
   syncGenerationCapsule(force: boolean): void {
@@ -1124,6 +1129,7 @@ export class RokAppStore implements
               }
               this.scheduleTranscriptReconcile(this.activeAgentId, 60);
               this.probeBackgroundTasksForAgent(this.activeAgentId, true);
+              void RokTaskAndProactiveStore.connect().refreshAgentTasks(this.core, this.activeAgentId);
             }
             void this.refreshStatusAndProfile();
             void this.syncPushRegistrationOnConnect();
@@ -1191,7 +1197,25 @@ export class RokAppStore implements
       }
     } catch {}
     this.notify();
+    void RokAccountAndPermissionStore.connect().refreshAccounts(core);
+    void RokAccountAndPermissionStore.connect().refreshSidebarSections(core);
     void this.syncWidgetCards();
+  }
+
+  resetForAccountSwitch(nextConn: ConnectionRecord): void {
+    this.connection = nextConn;
+    this.agents = [];
+    this.activeAgentId = '';
+    this.viewingChatAgentId = '';
+    this.transcriptsByAgent.clear();
+    this.syncedTranscriptAgents.clear();
+    this.voiceHydrator.clear();
+    this.boxHandoffs.clear();
+    this.foreverBoxByAgent.clear();
+    this.cachedModelConfig = null;
+    this.cachedUsageSummary = null;
+    this.transportState = nextConn.token.length > 0 ? 'connecting' : 'disconnected';
+    this.notify();
   }
 
   async syncPushRegistrationOnConnect(): Promise<void> {
@@ -1460,6 +1484,7 @@ export class RokAppStore implements
     void this.refreshTranscript(agentId);
     this.probeBackgroundTasksForAgent(agentId, true);
     this.schedulePostTurnBackgroundProbes(agentId);
+    void RokTaskAndProactiveStore.connect().refreshAgentTasks(this.core, agentId);
   }
 
   async refreshTranscript(agentId: string): Promise<void> {
@@ -1514,19 +1539,35 @@ export class RokAppStore implements
     }
   }
 
-  scheduleTranscriptReconcile(agentId: string, delayMs: number): void {
-    if (agentId.length === 0) {
+  removeTranscriptEntriesLocally(agentId: string, deletedIds: Array<string>): void {
+    if (agentId.length === 0 || deletedIds.length === 0) {
       return;
     }
-    const prevTimer = this.reconcileTimers.get(agentId);
-    if (prevTimer !== undefined) {
-      clearTimeout(prevTimer);
+    const drop = new Set<string>(deletedIds);
+    const existing = this.transcriptsByAgent.get(agentId) ?? [];
+    const next = existing.filter((item: TranscriptEntry): boolean => !drop.has(item.id));
+    if (next.length !== existing.length) {
+      this.transcriptsByAgent.set(agentId, next);
+      this.syncAgentRowWithTranscript(agentId);
+      this.persistTranscriptSnapshot(agentId);
+      this.notify();
     }
-    const timerId = setTimeout(() => {
-      this.reconcileTimers.delete(agentId);
-      void this.refreshTranscript(agentId);
-    }, delayMs);
-    this.reconcileTimers.set(agentId, timerId);
+  }
+
+  scheduleTranscriptReconcile(agentId: string, delayMs: number): void {
+    if (agentId.length === 0) return;
+    const prevTimer = this.reconcileTimers.get(agentId);
+    if (prevTimer !== undefined) clearTimeout(prevTimer);
+    this.reconcileTimers.set(agentId, setTimeout(() => { this.reconcileTimers.delete(agentId); void this.refreshTranscript(agentId); }, delayMs));
+  }
+
+  schedulePostVoiceCallReconcile(agentId: string): void { this.voiceHydrator.schedulePostHangupReconcile(agentId, (aid: string): void => { void this.refreshTranscript(aid); }); }
+  getCachedVoiceCallRecord(agentId: string, callId: string): VoiceCallRecord | null { return this.voiceHydrator.getCached(agentId, callId); }
+  hydrateVoiceCallRecord(agentId: string, callId: string, forceRefresh: boolean = false, endedAtMs: number = 0): Promise<VoiceCallRecord | null> {
+    return this.voiceHydrator.hydrate(this.core, this.transcriptsByAgent, agentId, callId, forceRefresh, endedAtMs, (aid: string, updated: Array<TranscriptEntry>): void => {
+      for (let i = 0; i < updated.length; i++) this.notifyEntryUpdated(aid, updated[i]);
+      this.syncAgentRowWithTranscript(aid); this.persistTranscriptSnapshot(aid); this.notify();
+    });
   }
 
   mergeWindowWithLiveState(
@@ -1598,7 +1639,8 @@ export class RokAppStore implements
       liveViewEnabled: next.liveViewEnabled,
       voiceAutoPlayTts: next.voiceAutoPlayTts,
       lastCheckedUpdateAtMs: next.lastCheckedUpdateAtMs,
-      autoLockGraceMs: next.autoLockGraceMs ?? this.settings.autoLockGraceMs ?? 0
+      autoLockGraceMs: next.autoLockGraceMs ?? this.settings.autoLockGraceMs ?? 0,
+      showTaskProgressCapsule: next.showTaskProgressCapsule ?? this.settings.showTaskProgressCapsule ?? true
     };
     if (!updated.biometricLockEnabled) {
       this.appUnlocked = true;
@@ -1677,7 +1719,8 @@ export class RokAppStore implements
       biometricLockEnabled: this.settings.biometricLockEnabled,
       liveViewEnabled: this.settings.liveViewEnabled,
       voiceAutoPlayTts: this.settings.voiceAutoPlayTts,
-      lastCheckedUpdateAtMs: this.settings.lastCheckedUpdateAtMs
+      lastCheckedUpdateAtMs: this.settings.lastCheckedUpdateAtMs,
+      showTaskProgressCapsule: this.settings.showTaskProgressCapsule ?? true
     };
     await this.applyAppSettings(next);
   }
@@ -1762,6 +1805,7 @@ export class RokAppStore implements
     this.notify();
     this.syncGenerationCapsule(true);
     this.scheduleTranscriptReconcile(agentId, 120);
+    RokTaskAndProactiveStore.connect().onTurnStoppedCleanup(this.core, agentId);
     return stopped;
   }
 

@@ -8,8 +8,11 @@ import { RokUiStateV2 } from '../../state/RokUiStateV2';
 import { RBL } from '../../theme/RokLocalize';
 import { RokHarmonyEffects } from '../../theme/RokHarmonyEffects';
 import { RokAvatar } from '../../components/common/RokAvatar';
+import { RokBotAvatar } from '../../components/common/RokBotComponents';
 import { resolveBotColorHex } from '../../components/common/RokBotAvatarData';
 import { RokIcon } from '../../components/common/RokIcon';
+import { RokColor } from '../../theme/RokTheme';
+import { VoicePreferenceSheet } from './VoicePreferenceSheet';
 
 @Builder
 export function VoiceCallRouteBuilder(): void {
@@ -66,6 +69,7 @@ export struct VoiceCallOverlay {
   @Event onHangup: () => void = () => {};
 
   @Local ui: RokUiStateV2 = RokUiStateV2.connect();
+  @Local private voiceSettingsOpen: boolean = false;
   private readonly sceneController: HdsSceneController = new HdsSceneController();
   private readonly timerController: TextTimerController = new TextTimerController();
   private timerStarted: boolean = false;
@@ -137,7 +141,13 @@ export struct VoiceCallOverlay {
 
   @Monitor('callPhase')
   onCallPhaseChanged(): void {
-    this.maybeStartTimer();
+    if (this.callPhase === 'error' || this.callPhase === 'idle') {
+      try {
+        this.timerController.pause();
+      } catch {}
+    } else {
+      this.maybeStartTimer();
+    }
   }
 
   aboutToAppear(): void {
@@ -158,6 +168,10 @@ export struct VoiceCallOverlay {
 
   aboutToDisappear(): void {
     this.syncSystemBarLightContent(false);
+    const aid = this.agent !== null ? this.agent.id : RokAppStore.getInstance().activeAgentId;
+    if (aid.length > 0) {
+      RokAppStore.getInstance().schedulePostVoiceCallReconcile(aid);
+    }
     try {
       this.timerController.reset();
     } catch {}
@@ -166,6 +180,14 @@ export struct VoiceCallOverlay {
     } catch {
       // Ignore cleanup errors
     }
+  }
+
+  @Builder
+  private buildVoiceSettingsSheet(): void {
+    VoicePreferenceSheet({
+      agentId: this.agent !== null ? this.agent.id : '',
+      inActiveCall: true
+    })
   }
 
   build() {
@@ -199,33 +221,58 @@ export struct VoiceCallOverlay {
         .hitTestBehavior(HitTestMode.None)
 
       Column() {
-        // Top Safe-Area Call Timer Capsule (100% Native ArkUI TextTimer — zero JS setInterval)
-        Row({ space: 8 }) {
-          Row()
-            .width(7)
-            .height(7)
-            .borderRadius(3.5)
-            .backgroundColor(
-              this.callPhase === 'error'
-                ? '#EF4444'
-                : (this.muted ? '#F59E0B' : '#22C55E')
-            )
+        // Top Safe-Area Bar: Centered Native TextTimer Capsule + Right In-Call Voice Settings Gear Button
+        Stack({ alignContent: Alignment.Center }) {
+          Row({ space: 8 }) {
+            Row()
+              .width(7)
+              .height(7)
+              .borderRadius(3.5)
+              .backgroundColor(
+                this.callPhase === 'error'
+                  ? '#EF4444'
+                  : (this.muted ? '#F59E0B' : '#22C55E')
+              )
 
-          TextTimer({ isCountDown: false, controller: this.timerController })
-            .format('mm:ss')
-            .fontColor('#E2E8F0')
-            .fontSize(13.5)
-            .fontWeight(FontWeight.Medium)
-            .onAppear(() => {
-              this.maybeStartTimer();
+            TextTimer({ isCountDown: false, controller: this.timerController })
+              .format('mm:ss')
+              .fontColor('#E2E8F0')
+              .fontSize(13.5)
+              .fontWeight(FontWeight.Medium)
+              .onAppear(() => {
+                this.maybeStartTimer();
+              })
+          }
+          .height(32)
+          .padding({ left: 14, right: 14 })
+          .backgroundColor('#38FFFFFF')
+          .backgroundBlurStyle(BlurStyle.COMPONENT_THIN, { colorMode: ThemeColorMode.DARK })
+          .borderRadius(16)
+          .border({ width: 0.6, color: '#26FFFFFF' })
+
+          Row() {
+            Blank()
+            Button({ type: ButtonType.Circle, stateEffect: true }) {
+              SymbolGlyph($r('sys.symbol.gearshape'))
+                .fontSize(19)
+                .fontColor(['#F1F5F9'])
+            }
+            .width(38)
+            .height(38)
+            .backgroundColor('#38FFFFFF')
+            .backgroundBlurStyle(BlurStyle.COMPONENT_THIN, { colorMode: ThemeColorMode.DARK })
+            .systemMaterial(RokHarmonyEffects.darkImmersiveMaterial())
+            .border({ width: 0.6, color: '#26FFFFFF' })
+            .clickEffect(RokHarmonyEffects.tactileLight())
+            .onClick(() => {
+              RokHarmonyEffects.hapticTap();
+              this.voiceSettingsOpen = true;
             })
+          }
+          .width('100%')
+          .padding({ left: 20, right: 20 })
         }
-        .height(32)
-        .padding({ left: 14, right: 14 })
-        .backgroundColor('#38FFFFFF')
-        .backgroundBlurStyle(BlurStyle.COMPONENT_THIN, { colorMode: ThemeColorMode.DARK })
-        .borderRadius(16)
-        .border({ width: 0.6, color: '#26FFFFFF' })
+        .width('100%')
         .margin({ top: Math.max(48, this.ui.avoidTopVp + 12) })
 
         Blank()
@@ -331,14 +378,30 @@ export struct VoiceCallOverlay {
         Column() {
           if (this.liveSubtitle.trim().length > 0) {
             Column({ space: 8 }) {
-              Text(
-                this.subtitleRole === 'user'
-                  ? RBL($r('app.string.you'))
-                  : (this.agent !== null && this.agent.name.length > 0 ? this.agent.name : 'Bot')
-              )
-                .fontSize(11.5)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(this.subtitleRole === 'user' ? '#93C5FD' : '#86EFAC')
+              Row({ space: 6 }) {
+                if (this.subtitleRole === 'user') {
+                  SymbolGlyph($r('sys.symbol.person_fill'))
+                    .fontSize(12)
+                    .fontColor(['#93C5FD'])
+                } else {
+                  RokBotAvatar({
+                    agentId: this.agent !== null ? this.agent.id : '',
+                    agent: this.agent,
+                    fallbackName: this.agent !== null && this.agent.name.length > 0 ? this.agent.name : 'Bot',
+                    avatarSize: 18,
+                    hideStatusBadge: true
+                  })
+                }
+                Text(
+                  this.subtitleRole === 'user'
+                    ? RBL($r('app.string.you'))
+                    : (this.agent !== null && this.agent.name.length > 0 ? this.agent.name : 'Bot')
+                )
+                  .fontSize(11.5)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor(this.subtitleRole === 'user' ? '#93C5FD' : '#86EFAC')
+              }
+              .alignItems(VerticalAlign.Center)
 
               Text(this.liveSubtitle.trim())
                 .fontSize(16)
@@ -364,10 +427,10 @@ export struct VoiceCallOverlay {
 
         Blank()
 
-        // Bottom Symmetrical 3-Button Call Controls: Mute | End Call | Speakerphone
+        // Bottom Symmetrical 3-Button Native Call Controls: Mute | End Call | Speakerphone
         Row({ space: 32 }) {
           Column({ space: 8 }) {
-            Row() {
+            Button({ type: ButtonType.Circle, stateEffect: true }) {
               SymbolGlyph(this.muted ? $r('sys.symbol.mic_slash_fill') : $r('sys.symbol.mic_fill'))
                 .fontSize(23)
                 .fontColor([this.muted ? '#0F172A' : '#FFFFFF'])
@@ -375,11 +438,9 @@ export struct VoiceCallOverlay {
             }
             .width(60)
             .height(60)
-            .justifyContent(FlexAlign.Center)
             .backgroundColor(this.muted ? '#F8FAFC' : '#521E293B')
             .backgroundBlurStyle(this.muted ? BlurStyle.NONE : BlurStyle.COMPONENT_REGULAR, { colorMode: ThemeColorMode.DARK })
             .systemMaterial(this.muted ? undefined : RokHarmonyEffects.darkImmersiveMaterial())
-            .borderRadius(30)
             .border({ width: 0.8, color: this.muted ? '#FFFFFF' : '#38FFFFFF' })
             .clickEffect(RokHarmonyEffects.tactileFirm())
             .animation({ curve: curves.springMotion(0.24, 0.86) })
@@ -394,19 +455,21 @@ export struct VoiceCallOverlay {
           }
 
           Column({ space: 8 }) {
-            Row() {
+            Button({ type: ButtonType.Circle, stateEffect: true }) {
               RokIcon({ name: 'phoneOff', iconSize: 26, color: '#FFFFFF' })
             }
             .width(68)
             .height(68)
-            .justifyContent(FlexAlign.Center)
             .backgroundColor('#EF4444')
             .visualEffect(RokHarmonyEffects.featherBorderLight())
-            .borderRadius(34)
             .shadow({ radius: 22, color: '#66EF4444', offsetX: 0, offsetY: 6 })
             .clickEffect(RokHarmonyEffects.tactileFirm())
             .onClick(() => {
               RokHarmonyEffects.hapticWarning();
+              const aid = this.agent !== null ? this.agent.id : RokAppStore.getInstance().activeAgentId;
+              if (aid.length > 0) {
+                RokAppStore.getInstance().schedulePostVoiceCallReconcile(aid);
+              }
               this.onHangup();
             })
 
@@ -416,7 +479,7 @@ export struct VoiceCallOverlay {
           }
 
           Column({ space: 8 }) {
-            Row() {
+            Button({ type: ButtonType.Circle, stateEffect: true }) {
               SymbolGlyph(this.speakerOn ? $r('sys.symbol.speaker_wave_3_fill') : $r('sys.symbol.speaker_wave_1'))
                 .fontSize(23)
                 .fontColor([this.speakerOn ? '#0F172A' : '#FFFFFF'])
@@ -424,11 +487,9 @@ export struct VoiceCallOverlay {
             }
             .width(60)
             .height(60)
-            .justifyContent(FlexAlign.Center)
             .backgroundColor(this.speakerOn ? '#F8FAFC' : '#521E293B')
             .backgroundBlurStyle(this.speakerOn ? BlurStyle.NONE : BlurStyle.COMPONENT_REGULAR, { colorMode: ThemeColorMode.DARK })
             .systemMaterial(this.speakerOn ? undefined : RokHarmonyEffects.darkImmersiveMaterial())
-            .borderRadius(30)
             .border({ width: 0.8, color: this.speakerOn ? '#FFFFFF' : '#38FFFFFF' })
             .clickEffect(RokHarmonyEffects.tactileFirm())
             .animation({ curve: curves.springMotion(0.24, 0.86) })
@@ -451,5 +512,18 @@ export struct VoiceCallOverlay {
     .width('100%')
     .height('100%')
     .backgroundColor('#F5090D16')
+    .bindSheet(this.voiceSettingsOpen, this.buildVoiceSettingsSheet(), {
+      height: SheetSize.LARGE,
+      dragBar: true,
+      showClose: true,
+      title: {
+        title: RBL($r('app.string.b2_voice_settings_title'))
+      },
+      preferType: SheetType.CENTER,
+      backgroundColor: RokColor.bgSecondary,
+      onDisappear: () => {
+        this.voiceSettingsOpen = false;
+      }
+    })
   }
 }

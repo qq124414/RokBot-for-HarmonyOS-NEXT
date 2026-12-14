@@ -13,11 +13,13 @@ import { formatShortTime, RBL } from '../../theme/RokLocalize';
 import { RokHarmonyEffects } from '../../theme/RokHarmonyEffects';
 import { RokColor } from '../../theme/RokTheme';
 import { RokIcon } from '../../components/common/RokIcon';
+import { RokPageHeader } from '../../components/common/RokPageHeader';
 import { RokSegmentControl, RokSegmentItem } from '../../components/common/RokSegmentControl';
+import { RokEmptyStateCard } from '../../components/common/RokSurfaceKit';
 import {
   buildCronFromPreset,
   countActiveAutomations,
-  estimateNextCronRunMs,
+  automationNextRunMs,
   formatScheduleHumanText,
   INTERVAL_PRESETS,
   IntervalPresetItem,
@@ -91,6 +93,12 @@ export struct AutomationsSheet {
   @Local pickerSelectedDate: Date = new Date(2026, 0, 1, 9, 0, 0);
   @Local savingDraft: boolean = false;
   @Local editorError: string = '';
+  // ArkUI fires a dismissed sheet's onDisappear only after its ~600ms exit animation. If the user re-opens
+  // the editor during that window, the stale onDisappear must not tear down the freshly opened sheet.
+  private editorOpenSeq: number = 0;
+  private editorAppearedSeq: number = 0;
+  private editorClosingSeqs: Array<number> = [];
+  private editorOpenedAtMs: number = 0;
 
   private readonly store: RokAppStore = RokAppStore.getInstance();
 
@@ -351,6 +359,14 @@ export struct AutomationsSheet {
     } catch {}
   }
 
+  private requestOpenEditor(): void {
+    if (!this.editorOpen) {
+      this.editorOpenSeq += 1;
+    }
+    this.editorOpenedAtMs = Date.now();
+    this.editorOpen = true;
+  }
+
   private openCreateEditor(): void {
     RokHarmonyEffects.hapticTap();
     this.editingAutomationId = '';
@@ -366,7 +382,7 @@ export struct AutomationsSheet {
     this.draftTimeZone = this.resolveDeviceTimeZone();
     this.pickerSelectedDate = new Date(2026, 0, 1, 9, 0, 0);
     this.editorError = '';
-    this.editorOpen = true;
+    this.requestOpenEditor();
   }
 
   private openEditEditor(item: AgentAutomationItem): void {
@@ -385,7 +401,7 @@ export struct AutomationsSheet {
     this.draftTimeZone = item.timeZone.length > 0 ? item.timeZone : this.resolveDeviceTimeZone();
     this.pickerSelectedDate = new Date(2026, 0, 1, preset.hour, preset.minute, 0);
     this.editorError = '';
-    this.editorOpen = true;
+    this.requestOpenEditor();
   }
 
   private currentDraftCron(): string {
@@ -481,9 +497,7 @@ export struct AutomationsSheet {
     if (item.triggerType === 'webhook') {
       return RBL($r('app.string.awaiting_webhook_post'));
     }
-    const nextMs = item.nextRunAtMs > Date.now()
-      ? item.nextRunAtMs
-      : estimateNextCronRunMs(item.schedule, Date.now());
+    const nextMs = automationNextRunMs(item, Date.now());
     if (nextMs > 0) {
       return RBL($r('app.string.next')) + formatShortTime(nextMs);
     }
@@ -1240,46 +1254,12 @@ export struct AutomationsSheet {
 
   build() {
     Column({ space: 12 }) {
-      // Immersive Glass Topbar
-      Row({ space: 12 }) {
-        Row() {
-          RokIcon({ name: 'chevronLeft', iconSize: 21, color: RokColor.textPrimary, weight: FontWeight.Medium })
-        }
-        .width(42)
-        .height(42)
-        .justifyContent(FlexAlign.Center)
-        .backgroundColor(RokColor.glassFloating)
-        .backdropBlur(36)
-        .borderRadius(21)
-        .border({ width: 0.6, color: RokColor.glassBorder })
-        .clickEffect(RokHarmonyEffects.tactileLight())
-        .onClick(() => this.onClose())
-
-        Column({ space: 2 }) {
-          Text(RBL($r('app.string.routines')))
-            .fontSize(19)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(RokColor.textPrimary)
-            .maxLines(1)
-
-          if (this.automations.length > 0 || this.agentName.length > 0) {
-            Text(
-              (this.agentName.length > 0 ? this.agentName + ' · ' : '') +
-              (this.automations.length > 0
-                ? (String(this.activeCount) + RBL($r('app.string.active_2')) + String(this.automations.length))
-                : RBL($r('app.string.scheduled_tasks_webhooks')))
-            )
-              .fontSize(12)
-              .fontColor(RokColor.textSecondary)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .contentTransition(new NumericTextTransition({ flipDirection: FlipDirection.DOWN }))
-          }
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-
-        Button() {
+      RokPageHeader({
+        title: RBL($r('app.string.routines')),
+        bottomPadding: 2,
+        onBack: () => this.onClose()
+      }) {
+        Button({ type: ButtonType.Capsule, stateEffect: true }) {
           Row({ space: 4 }) {
             RokIcon({ name: 'plus', iconSize: 15, color: RokColor.accentText, weight: FontWeight.Bold })
             Text(RBL($r('app.string.new_2')))
@@ -1289,20 +1269,13 @@ export struct AutomationsSheet {
           }
           .padding({ left: 14, right: 14 })
         }
-        .height(38)
+        .height(36)
         .backgroundColor(RokColor.accent)
-        .borderRadius(19)
         .clickEffect(RokHarmonyEffects.tactileFirm())
         .onClick(() => {
           this.openCreateEditor();
         })
       }
-      .width('100%')
-      .padding({
-        left: 16,
-        right: 16,
-        top: Math.max(10, this.avoidTopVp + 6)
-      })
 
       if (this.loading) {
         Column({ space: 10 }) {
@@ -1318,66 +1291,36 @@ export struct AutomationsSheet {
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else if (this.loadError.length > 0 && this.automations.length === 0) {
-        Column({ space: 12 }) {
-          RokIcon({ name: 'alert', iconSize: 32, color: RokColor.warning })
-          Text(this.loadError)
-            .fontSize(13.5)
-            .fontColor(RokColor.textSecondary)
-            .textAlign(TextAlign.Center)
-            .padding({ left: 32, right: 32 })
-          Button(RBL($r('app.string.retry_2')))
-            .height(36)
-            .fontSize(13.5)
-            .fontColor(RokColor.textPrimary)
-            .backgroundColor(RokColor.cardBg)
-            .borderRadius(18)
-            .border({ width: 0.6, color: RokColor.cardBorder })
-            .onClick(() => {
+        Column() {
+          RokEmptyStateCard({
+            iconName: 'alert',
+            iconColor: RokColor.warning,
+            title: this.loadError,
+            actionLabel: RBL($r('app.string.retry_2')),
+            onAction: () => {
               void this.reloadAutomations(false);
-            })
+            }
+          })
         }
         .width('100%')
+        .padding({ left: 16, right: 16 })
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else if (this.automations.length === 0) {
-        Column({ space: 12 }) {
-          Stack({ alignContent: Alignment.Center }) {
-            Row()
-              .width(64)
-              .height(64)
-              .borderRadius(22)
-              .backgroundColor(RokColor.cardBg)
-              .border({ width: 0.6, color: RokColor.cardBorder })
-            SymbolGlyph($r('sys.symbol.clock'))
-              .fontSize(30)
-              .fontColor([RokColor.blueAccent])
-          }
-          Text(RBL($r('app.string.no_routines_yet')))
-            .fontSize(17)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(RokColor.textPrimary)
-          Text(RBL($r('app.string.schedule_daily_weekly_interval_or_webhook_tr')))
-            .fontSize(13.5)
-            .lineHeight(20)
-            .fontColor(RokColor.textSecondary)
-            .textAlign(TextAlign.Center)
-            .padding({ left: 36, right: 36 })
-
-          Button(RBL($r('app.string.create_first_routine')))
-            .height(42)
-            .padding({ left: 22, right: 22 })
-            .fontSize(14)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(RokColor.accentText)
-            .backgroundColor(RokColor.accent)
-            .borderRadius(21)
-            .margin({ top: 4 })
-            .clickEffect(RokHarmonyEffects.tactileFirm())
-            .onClick(() => {
+        Column() {
+          RokEmptyStateCard({
+            iconName: 'clock',
+            iconColor: RokColor.blueAccent,
+            title: RBL($r('app.string.no_routines_yet')),
+            subtitle: RBL($r('app.string.schedule_daily_weekly_interval_or_webhook_tr')),
+            actionLabel: RBL($r('app.string.create_first_routine')),
+            onAction: () => {
               this.openCreateEditor();
-            })
+            }
+          })
         }
         .width('100%')
+        .padding({ left: 16, right: 16 })
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else {
@@ -1444,7 +1387,33 @@ export struct AutomationsSheet {
       preferType: SheetType.BOTTOM,
       blurStyle: BlurStyle.COMPONENT_ULTRA_THICK,
       backgroundColor: Color.Transparent,
+      onWillAppear: () => {
+        this.editorAppearedSeq = this.editorOpenSeq;
+        this.editorOpenedAtMs = Date.now();
+      },
+      onWillDismiss: (dismissAction: DismissSheetAction) => {
+        if ((dismissAction.reason === DismissReason.TOUCH_OUTSIDE ||
+          dismissAction.reason === DismissReason.SLIDE_DOWN) &&
+          Date.now() - this.editorOpenedAtMs < 680) {
+          return;
+        }
+        this.editorOpen = false;
+        dismissAction.dismiss();
+      },
+      onWillDisappear: () => {
+        this.editorClosingSeqs.push(this.editorAppearedSeq);
+        if (this.editorClosingSeqs.length > 8) {
+          this.editorClosingSeqs.shift();
+        }
+      },
       onDisappear: () => {
+        const closingSeq = this.editorClosingSeqs.length > 0
+          ? (this.editorClosingSeqs.shift() as number)
+          : this.editorAppearedSeq;
+        if (closingSeq !== this.editorOpenSeq) {
+          // Late callback from an older sheet whose exit animation overlapped a newer open request.
+          return;
+        }
         this.editorOpen = false;
       }
     })

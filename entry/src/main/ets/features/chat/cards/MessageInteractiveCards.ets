@@ -1,3 +1,4 @@
+import { AccessibilitySelectedType, Chip, ChipSize, LengthMetrics } from '@kit.ArkUI';
 import {
   normalizeFormResolution,
   TranscriptAutomationRef,
@@ -91,19 +92,26 @@ export struct MessageQuestionWidgetCard {
         .borderRadius(12)
         .transition(RokHarmonyEffects.inlineCardTransition())
       } else {
-        Flex({ wrap: FlexWrap.Wrap }) {
+        // Native Button (press state, font scaling, two-line labels) in the card's own colors and type size,
+        // so options read like the rest of the card instead of the system's blue default.
+        Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) } }) {
           Repeat<string>(this.options)
             .each((optItem: RepeatItem<string>) => {
-              Button(optItem.item)
-                .height(34)
-                .fontSize(13)
-                .fontWeight(FontWeight.Medium)
+              Button(optItem.item, {
+                type: ButtonType.ROUNDED_RECTANGLE,
+                buttonStyle: ButtonStyleMode.NORMAL,
+                controlSize: ControlSize.SMALL
+              })
+                .labelStyle({ maxLines: 2, overflow: TextOverflow.Ellipsis })
+                .fontSize(14)
+                .fontWeight(FontWeight.Regular)
                 .fontColor(RokColor.textPrimary)
                 .backgroundColor(RokColor.cardBg)
-                .borderRadius(17)
+                .borderRadius(16)
                 .border({ width: 0.8, color: RokColor.cardBorder })
-                .margin({ right: 8, bottom: 8 })
-                .clickEffect(RokHarmonyEffects.tactileLight())
+                .padding({ left: 14, right: 14, top: 7, bottom: 7 })
+                .height('auto')
+                .constraintSize({ minHeight: 34, maxWidth: this.maxInnerWidthVp })
                 .onClick(() => {
                   this.onSelectOption(optItem.item);
                 })
@@ -344,20 +352,28 @@ export struct MessageUserFormCard {
                 .fontColor(RokColor.textSecondary)
 
               if (fItem.item.fieldType === 'select' && fItem.item.options.length > 0) {
-                Flex({ wrap: FlexWrap.Wrap }) {
+                // Native selection chips: the system draws the selected state.
+                Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(6), cross: LengthMetrics.vp(6) } }) {
                   Repeat<string>(fItem.item.options)
                     .each((oItem: RepeatItem<string>) => {
-                      Button(oItem.item)
-                        .height(30)
-                        .fontSize(12)
-                        .fontColor(this.formDraftValues[fItem.item.id] === oItem.item ? RokColor.accentText : RokColor.textPrimary)
-                        .backgroundColor(this.formDraftValues[fItem.item.id] === oItem.item ? RokColor.accent : RokColor.inputBg)
-                        .borderRadius(15)
-                        .margin({ right: 6, bottom: 6 })
-                        .enabled(!this.submittingForm)
-                        .onClick(() => {
+                      Chip({
+                        label: {
+                          text: oItem.item,
+                          fontSize: 13,
+                          fontColor: RokColor.textPrimary,
+                          activatedFontColor: RokColor.accentText
+                        },
+                        backgroundColor: RokColor.inputBg,
+                        activatedBackgroundColor: RokColor.accent,
+                        size: ChipSize.SMALL,
+                        allowClose: false,
+                        enabled: !this.submittingForm,
+                        activated: this.formDraftValues[fItem.item.id] === oItem.item,
+                        accessibilitySelectedType: AccessibilitySelectedType.CHECKED,
+                        onClicked: () => {
                           this.onFieldChange(fItem.item.id, oItem.item);
-                        })
+                        }
+                      })
                     })
                     .key((opt: string) => fItem.item.id + '_' + opt + '_' + (this.formDraftValues[fItem.item.id] === opt ? '1' : '0'))
                 }

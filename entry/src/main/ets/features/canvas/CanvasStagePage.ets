@@ -2,7 +2,7 @@ import { util } from '@kit.ArkTS';
 import { webview } from '@kit.ArkWeb';
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { CanvasShareState } from '@rokbot/core';
+import { CanvasShareState, isValidPageSlug } from '@rokbot/core';
 import { RokAppStore } from '../../state/RokAppStore';
 import { RokRouteDestination, RokWorkspaceController } from '../../state/RokWorkspaceController';
 import { RokUiStateV2 } from '../../state/RokUiStateV2';
@@ -10,6 +10,7 @@ import { RBL } from '../../theme/RokLocalize';
 import { RokHarmonyEffects } from '../../theme/RokHarmonyEffects';
 import { RokColor } from '../../theme/RokTheme';
 import { RokIcon } from '../../components/common/RokIcon';
+import { RokStatusBadge } from '../../components/common/RokSurfaceKit';
 import { stagePreviewBufferToLocalFile } from '../chat/AttachmentActionHelper';
 import { RokHarmonyShareSession, RokKnockSharePayload } from '../chat/RokHarmonyShareController';
 
@@ -68,8 +69,10 @@ export struct CanvasStagePage {
   @Local htmlContent: string = '';
   @Local loading: boolean = true;
   @Local shareOpen: boolean = false;
-  @Local shareBusy: boolean = false;
+  @Local shareBusyAction: string = ''; // '' | 'enable' | 'disable' | 'regenerate'
   @Local copiedNotice: boolean = false;
+  @Local draftPageSlug: string = '';
+  @Local savingSlug: boolean = false;
   @Local shareState: CanvasShareState = {
     canvasId: '',
     title: '',
@@ -162,6 +165,10 @@ export struct CanvasStagePage {
     try {
       const core = this.store.requireCore();
       this.shareState = await core.getCanvasShareState(this.canvasId);
+      try {
+        const meta = await core.getCanvasPageMetadata(this.canvasId);
+        if (meta.pageSlug.length > 0) this.draftPageSlug = meta.pageSlug;
+      } catch {}
       this.htmlContent = await core.fetchCanvasOfflineHtml(this.canvasId);
     } catch {
       this.htmlContent = '<html><body><p style="font-family:sans-serif;padding:24px;">Canvas unavailable</p></body></html>';
@@ -173,17 +180,78 @@ export struct CanvasStagePage {
   }
 
   private async togglePublicAccess(makePublic: boolean, regenerate: boolean): Promise<void> {
-    this.shareBusy = true;
+    if (this.shareBusyAction.length > 0) {
+      return;
+    }
+    const action = regenerate ? 'regenerate' : (makePublic ? 'enable' : 'disable');
+    this.shareBusyAction = action;
+    RokHarmonyEffects.hapticTap();
     try {
-      this.shareState = await this.store.requireCore().setCanvasVisibility(this.canvasId, makePublic, regenerate);
+      const core = this.store.requireCore();
+      const nextState = await core.setCanvasVisibility(this.canvasId, makePublic, regenerate);
+      this.shareState = nextState;
+      if (nextState.isPublic) {
+        try {
+          const meta = await core.getCanvasPageMetadata(this.canvasId);
+          if (meta.pageSlug.length > 0) this.draftPageSlug = meta.pageSlug;
+          if (meta.pageUrl.length > 0) {
+            this.shareState = {
+              canvasId: nextState.canvasId,
+              title: nextState.title,
+              isPublic: nextState.isPublic,
+              publicUrl: meta.pageUrl,
+              updatedAtMs: nextState.updatedAtMs
+            };
+          }
+        } catch {}
+      }
+      RokHarmonyEffects.hapticSuccess();
+      const msg = regenerate
+        ? RBL($r('app.string.canvas_link_regenerated_toast'))
+        : (makePublic ? RBL($r('app.string.canvas_public_enabled_toast')) : RBL($r('app.string.canvas_public_disabled_toast')));
+      RokHarmonyEffects.showSnackBar(this.getUIContext(), msg);
     } catch (err) {
+      RokHarmonyEffects.hapticWarning();
       RokHarmonyEffects.showSnackBar(
         this.getUIContext(),
         (err as Error).message || RBL($r('app.string.could_not_update_sharing')),
         true
       );
+    } finally {
+      this.shareBusyAction = '';
     }
-    this.shareBusy = false;
+  }
+
+  private async saveCustomSlug(): Promise<void> {
+    const clean = this.draftPageSlug.trim().toLowerCase();
+    if (!isValidPageSlug(clean)) {
+      RokHarmonyEffects.showSnackBar(this.getUIContext(), RBL($r('app.string.u131_canvas_slug_invalid')), true);
+      return;
+    }
+    this.savingSlug = true;
+    try {
+      const updated = await this.store.requireCore().setCanvasPageSlug(this.canvasId, clean);
+      this.draftPageSlug = updated.pageSlug || clean;
+      if (updated.pageUrl.length > 0) {
+        this.shareState = {
+          canvasId: this.shareState.canvasId,
+          title: this.shareState.title,
+          isPublic: this.shareState.isPublic,
+          publicUrl: updated.pageUrl,
+          updatedAtMs: Date.now()
+        };
+      }
+      RokHarmonyEffects.hapticSuccess();
+      RokHarmonyEffects.showSnackBar(this.getUIContext(), RBL($r('app.string.u131_canvas_slug_saved')));
+    } catch (err) {
+      RokHarmonyEffects.showSnackBar(
+        this.getUIContext(),
+        (err as Error).message || RBL($r('app.string.u131_canvas_slug_invalid')),
+        true
+      );
+    } finally {
+      this.savingSlug = false;
+    }
   }
 
   private copyPublicUrl(): void {
@@ -237,26 +305,81 @@ export struct CanvasStagePage {
       }
       .width('100%')
 
-      Row() {
-        Column({ space: 2 }) {
-          Text(RBL($r('app.string.public_access')))
-            .fontSize(15)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(RokColor.textPrimary)
-          Text(RBL($r('app.string.anyone_with_the_link_can_view_this_canvas')))
-            .fontSize(12)
-            .fontColor(RokColor.textSecondary)
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
+      Column({ space: 12 }) {
+        Row({ space: 8 }) {
+          Column({ space: 2 }) {
+            Text(RBL($r('app.string.public_access')))
+              .fontSize(15)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(RokColor.textPrimary)
+            Text(RBL($r('app.string.anyone_with_the_link_can_view_this_canvas')))
+              .fontSize(12)
+              .fontColor(RokColor.textSecondary)
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
 
-        Toggle({ type: ToggleType.Switch, isOn: this.shareState.isPublic })
-          .selectedColor(RokColor.success)
-          .enabled(!this.shareBusy)
-          .onChange((isOn: boolean) => {
-            void this.togglePublicAccess(isOn, false);
+          RokStatusBadge({
+            text: this.shareState.isPublic ? RBL($r('app.string.public_2')) : RBL($r('app.string.private_2')),
+            tone: this.shareState.isPublic ? 'success' : 'neutral',
+            pulse: this.shareBusyAction === 'enable' || this.shareBusyAction === 'disable',
+            compact: true
           })
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+
+        if (!this.shareState.isPublic) {
+          Button({ type: ButtonType.Capsule, stateEffect: true }) {
+            Row({ space: 8 }) {
+              if (this.shareBusyAction === 'enable') {
+                LoadingProgress().width(16).height(16).color(RokColor.accentText)
+              } else {
+                RokIcon({ name: 'globe', iconSize: 15, color: RokColor.accentText })
+              }
+              Text(this.shareBusyAction === 'enable'
+                ? RBL($r('app.string.canvas_enabling_public_btn'))
+                : RBL($r('app.string.canvas_enable_public_btn')))
+                .fontSize(14)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(RokColor.accentText)
+            }
+          }
+          .width('100%')
+          .height(42)
+          .backgroundColor(RokColor.accent)
+          .enabled(this.shareBusyAction.length === 0)
+          .clickEffect(RokHarmonyEffects.tactileFirm())
+          .onClick(() => {
+            void this.togglePublicAccess(true, false);
+          })
+        } else {
+          Button({ type: ButtonType.Capsule, stateEffect: true }) {
+            Row({ space: 8 }) {
+              if (this.shareBusyAction === 'disable') {
+                LoadingProgress().width(16).height(16).color(RokColor.danger)
+              } else {
+                RokIcon({ name: 'lock', iconSize: 15, color: RokColor.danger })
+              }
+              Text(this.shareBusyAction === 'disable'
+                ? RBL($r('app.string.canvas_disabling_public_btn'))
+                : RBL($r('app.string.canvas_disable_public_btn')))
+                .fontSize(14)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(RokColor.danger)
+            }
+          }
+          .width('100%')
+          .height(40)
+          .backgroundColor(RokColor.dangerSoft)
+          .enabled(this.shareBusyAction.length === 0)
+          .clickEffect(RokHarmonyEffects.tactileLight())
+          .onClick(() => {
+            void this.togglePublicAccess(false, false);
+          })
+        }
       }
+      .alignItems(HorizontalAlign.Start)
       .width('100%')
       .padding(16)
       .backgroundColor(RokColor.cardBg)
@@ -269,8 +392,8 @@ export struct CanvasStagePage {
             .fontSize(12)
             .fontFamily('monospace')
             .fontColor(RokColor.textSecondary)
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .wordBreak(WordBreak.BREAK_ALL)
+            .copyOption(CopyOptions.LocalDevice)
             .width('100%')
 
           Row({ space: 10 }) {
@@ -281,6 +404,7 @@ export struct CanvasStagePage {
               .fontColor(RokColor.accentText)
               .backgroundColor(RokColor.accent)
               .borderRadius(12)
+              .clickEffect(RokHarmonyEffects.tactileLight())
               .onClick(() => this.copyPublicUrl())
 
             Button(RBL($r('app.string.open_in_browser')))
@@ -290,31 +414,82 @@ export struct CanvasStagePage {
               .fontColor(RokColor.textPrimary)
               .backgroundColor(RokColor.accentSoft)
               .borderRadius(12)
+              .clickEffect(RokHarmonyEffects.tactileLight())
               .onClick(() => this.openInSystemBrowser())
           }
           .width('100%')
 
-          Button(RBL($r('app.string.regenerate_link_revokes_old_link')))
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            Row({ space: 6 }) {
+              if (this.shareBusyAction === 'regenerate') {
+                LoadingProgress().width(14).height(14).color(RokColor.warning)
+              }
+              Text(this.shareBusyAction === 'regenerate'
+                ? RBL($r('app.string.canvas_regenerating_link_btn'))
+                : RBL($r('app.string.regenerate_link_revokes_old_link')))
+                .fontSize(13)
+                .fontColor(RokColor.warning)
+            }
+          }
+          .width('100%')
+          .height(38)
+          .backgroundColor(RokColor.warningSoft)
+          .borderRadius(12)
+          .enabled(this.shareBusyAction.length === 0)
+          .clickEffect(RokHarmonyEffects.tactileLight())
+          .onClick(() => {
+            void this.togglePublicAccess(true, true);
+          })
+
+          Column({ space: 6 }) {
+            Text(RBL($r('app.string.u131_canvas_custom_slug')))
+              .fontSize(12)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(RokColor.textSecondary)
+            Row({ space: 8 }) {
+              TextInput({
+                placeholder: RBL($r('app.string.u131_canvas_slug_placeholder')),
+                text: this.draftPageSlug
+              })
+                .layoutWeight(1)
+                .height(38)
+                .fontSize(13)
+                .backgroundColor(RokColor.inputBg)
+                .borderRadius(10)
+                .onChange((val: string) => { this.draftPageSlug = val; })
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
+                Row({ space: 5 }) {
+                  if (this.savingSlug) {
+                    LoadingProgress().width(14).height(14).color(RokColor.accentText)
+                  }
+                  Text(RBL($r('app.string.save_2')))
+                    .fontSize(13)
+                    .fontColor(RokColor.accentText)
+                }
+              }
+              .height(38)
+              .padding({ left: 14, right: 14 })
+              .backgroundColor(RokColor.accent)
+              .borderRadius(10)
+              .enabled(!this.savingSlug && this.shareBusyAction.length === 0 && this.draftPageSlug.trim().length > 0)
+              .clickEffect(RokHarmonyEffects.tactileLight())
+              .onClick(() => { void this.saveCustomSlug(); })
+            }
             .width('100%')
-            .height(38)
-            .fontSize(13)
-            .fontColor(RokColor.warning)
-            .backgroundColor(RokColor.warningSoft)
-            .borderRadius(12)
-            .enabled(!this.shareBusy)
-            .onClick(() => {
-              void this.togglePublicAccess(true, true);
-            })
+          }
+          .alignItems(HorizontalAlign.Start)
+          .width('100%')
         }
         .width('100%')
         .padding(16)
         .backgroundColor(RokColor.cardBg)
         .borderRadius(18)
         .border({ width: 1, color: RokColor.cardBorder })
+        .transition(RokHarmonyEffects.inlineCardTransition())
       }
     }
     .width('100%')
-    .padding({ left: 20, right: 20, bottom: 28 })
+    .padding({ left: 20, right: 20, bottom: Math.max(28, this.avoidBottomVp + 16) })
     .backgroundColor(RokColor.bgElevated)
     .borderRadius({ topLeft: 24, topRight: 24 })
   }

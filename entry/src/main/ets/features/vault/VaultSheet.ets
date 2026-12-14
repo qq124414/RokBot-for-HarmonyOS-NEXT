@@ -1,15 +1,19 @@
+import { SubHeaderV2, SubHeaderV2Title } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { AutoApproveRuleItem, VaultSecretItem } from '@rokbot/core';
+import { AutoApproveAuditItem, AutoApproveRuleItem, VaultSecretItem } from '@rokbot/core';
 import { RokAppStore } from '../../state/RokAppStore';
 import { RokRouteDestination, RokWorkspaceController } from '../../state/RokWorkspaceController';
 import { RokUiStateV2 } from '../../state/RokUiStateV2';
 import { formatActivityTime, RBL } from '../../theme/RokLocalize';
 import { RokHarmonyEffects } from '../../theme/RokHarmonyEffects';
 import { RokColor } from '../../theme/RokTheme';
+import { RokBotAvatar } from '../../components/common/RokBotComponents';
 import { RokIcon } from '../../components/common/RokIcon';
 import { RokPageHeader } from '../../components/common/RokPageHeader';
+import { RokSegmentControl, RokSegmentItem } from '../../components/common/RokSegmentControl';
+import { RokBadgeTone, RokCircleIconButton, RokEmptyStateCard, RokStatusBadge } from '../../components/common/RokSurfaceKit';
 
 @Builder
 export function VaultRouteBuilder(): void {
@@ -28,6 +32,8 @@ export struct VaultSheet {
 
   @Local secrets: Array<VaultSecretItem> = [];
   @Local rules: Array<AutoApproveRuleItem> = [];
+  @Local auditRecords: Array<AutoApproveAuditItem> = [];
+  @Local activeTab: string = 'secrets_rules';
   @Local loading: boolean = true;
   @Local refreshing: boolean = false;
   @Local saving: boolean = false;
@@ -140,9 +146,62 @@ export struct VaultSheet {
       this.rules = this.collectHistoricalAlwaysRules();
     });
 
-    await Promise.all([secretsTask, rulesTask]);
+    const auditTask = core.listAutoApproveAudit(100).then((loadedAudit: Array<AutoApproveAuditItem>): void => {
+      this.auditRecords = loadedAudit;
+    }).catch((): void => {
+      this.auditRecords = [];
+    });
+
+    await Promise.all([secretsTask, rulesTask, auditTask]);
     this.loading = false;
     this.refreshing = false;
+  }
+
+  private vaultTabItems(): Array<RokSegmentItem> {
+    return [
+      { id: 'secrets_rules', label: RBL($r('app.string.b4_vault_tab_secrets_rules')) },
+      { id: 'audit_log', label: RBL($r('app.string.b4_vault_tab_audit_log')) }
+    ];
+  }
+
+  private auditDecisionLabel(decision: string): string {
+    const low = decision.toLowerCase();
+    if (low === 'approve' || low === 'approved' || low === 'always') {
+      return RBL($r('app.string.b4_audit_decision_approve'));
+    }
+    if (low === 'log' || low === 'logged') {
+      return RBL($r('app.string.b4_audit_decision_log'));
+    }
+    if (low === 'refuse' || low === 'refused' || low === 'deny' || low === 'denied') {
+      return RBL($r('app.string.b4_audit_decision_refuse'));
+    }
+    return RBL($r('app.string.b4_audit_decision_hold'));
+  }
+
+  private auditDecisionTone(decision: string): RokBadgeTone {
+    const low = decision.toLowerCase();
+    if (low === 'approve' || low === 'approved' || low === 'always') {
+      return 'success';
+    }
+    if (low === 'refuse' || low === 'refused' || low === 'deny' || low === 'denied') {
+      return 'danger';
+    }
+    if (low === 'log' || low === 'logged') {
+      return 'info';
+    }
+    return 'warning';
+  }
+
+  private auditAgentLabel(agentId: string): string {
+    if (agentId.length === 0) {
+      return '';
+    }
+    for (let i = 0; i < this.store.agents.length; i++) {
+      if (this.store.agents[i].id === agentId) {
+        return this.store.agents[i].name;
+      }
+    }
+    return agentId;
   }
 
   private async handleSaveCustomRule(): Promise<void> {
@@ -272,22 +331,141 @@ export struct VaultSheet {
     Column({ space: 0 }) {
       // Top Navigation Bar
       RokPageHeader({ title: RBL($r('app.string.password_vault_rules')), bottomPadding: 10, onBack: () => this.onClose() }) {
-        Button(this.addPanelOpen ? RBL($r('app.string.cancel_3')) : RBL($r('app.string.add_secret')))
-          .height(36)
-          .fontSize(13)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.addPanelOpen ? RokColor.textPrimary : RokColor.accentText)
-          .backgroundColor(this.addPanelOpen ? RokColor.cardBg : RokColor.accent)
-          .borderRadius(18)
-          .clickEffect(RokHarmonyEffects.tactileLight())
-          .onClick(() => {
-            this.addPanelOpen = !this.addPanelOpen;
-            this.statusNotice = '';
-          })
+        if (this.activeTab === 'secrets_rules') {
+          Button(this.addPanelOpen ? RBL($r('app.string.cancel_3')) : RBL($r('app.string.add_secret')))
+            .height(36)
+            .fontSize(13)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.addPanelOpen ? RokColor.textPrimary : RokColor.accentText)
+            .backgroundColor(this.addPanelOpen ? RokColor.cardBg : RokColor.accent)
+            .borderRadius(18)
+            .clickEffect(RokHarmonyEffects.tactileLight())
+            .onClick(() => {
+              this.addPanelOpen = !this.addPanelOpen;
+              this.statusNotice = '';
+            })
+        }
       }
+
+      Row() {
+        RokSegmentControl({
+          items: this.vaultTabItems(),
+          selectedId: this.activeTab,
+          onChange: (id: string) => {
+            RokHarmonyEffects.hapticTap();
+            this.activeTab = id;
+          }
+        })
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, bottom: 10 })
 
       Refresh({ refreshing: this.refreshing }) {
         Scroll() {
+          if (this.activeTab === 'audit_log') {
+            Column({ space: 10 }) {
+              if (this.auditRecords.length === 0) {
+                RokEmptyStateCard({
+                  iconName: 'shield',
+                  iconColor: RokColor.textTertiary,
+                  title: RBL($r('app.string.b4_audit_empty_title')),
+                  subtitle: RBL($r('app.string.b4_audit_empty_desc'))
+                })
+              } else {
+                Column() {
+                  Repeat<AutoApproveAuditItem>(this.auditRecords)
+                    .each((ri: RepeatItem<AutoApproveAuditItem>) => {
+                      Column() {
+                        Column({ space: 6 }) {
+                          Row({ space: 8 }) {
+                            RokStatusBadge({
+                              text: this.auditDecisionLabel(ri.item.decision),
+                              tone: this.auditDecisionTone(ri.item.decision),
+                              compact: true
+                            })
+
+                            if (ri.item.tool.length > 0 || ri.item.surface.length > 0) {
+                              Text((ri.item.tool.length > 0 ? ri.item.tool : ri.item.surface) +
+                                (ri.item.tool.length > 0 && ri.item.surface.length > 0 ? (' · ' + ri.item.surface) : ''))
+                                .fontSize(12)
+                                .fontFamily('monospace')
+                                .fontColor(RokColor.textSecondary)
+                                .maxLines(1)
+                                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                                .layoutWeight(1)
+                            } else {
+                              Blank()
+                            }
+
+                            if (ri.item.atMs > 0) {
+                              Text(formatActivityTime(ri.item.atMs))
+                                .fontSize(11)
+                                .fontColor(RokColor.textTertiary)
+                            }
+                          }
+                          .width('100%')
+
+                          if (ri.item.target.length > 0) {
+                            Text(ri.item.target)
+                              .fontSize(13)
+                              .lineHeight(18)
+                              .fontFamily('monospace')
+                              .fontColor(RokColor.textPrimary)
+                              .maxLines(3)
+                              .textOverflow({ overflow: TextOverflow.Ellipsis })
+                              .width('100%')
+                          }
+
+                          if (ri.item.agentId.length > 0 || ri.item.ruleId.length > 0) {
+                            Row({ space: 6 }) {
+                              if (ri.item.agentId.length > 0) {
+                                RokBotAvatar({
+                                  agentId: ri.item.agentId,
+                                  fallbackName: this.auditAgentLabel(ri.item.agentId),
+                                  avatarSize: 18,
+                                  animate: false,
+                                  hideStatusBadge: true
+                                })
+                              }
+                              Text(
+                                (ri.item.agentId.length > 0 ? this.auditAgentLabel(ri.item.agentId) : '') +
+                                (ri.item.agentId.length > 0 && ri.item.ruleId.length > 0 ? ' · ' : '') +
+                                (ri.item.ruleId.length > 0 ? ('Rule ' + ri.item.ruleId.slice(0, 8)) : '')
+                              )
+                                .fontSize(11.5)
+                                .fontColor(RokColor.textTertiary)
+                                .maxLines(1)
+                                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                                .layoutWeight(1)
+                            }
+                            .width('100%')
+                            .alignItems(VerticalAlign.Center)
+                          }
+                        }
+                        .width('100%')
+                        .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+
+                        if (ri.index < this.auditRecords.length - 1) {
+                          Row()
+                            .width('100%')
+                            .height(0.6)
+                            .backgroundColor(RokColor.divider)
+                            .margin({ left: 14 })
+                        }
+                      }
+                    })
+                    .key((rec: AutoApproveAuditItem, idx: number) => rec.id + '_' + String(rec.atMs) + '_' + String(idx))
+                }
+                .width('100%')
+                .backgroundColor(RokColor.cardBg)
+                .borderRadius(18)
+                .border({ width: 0.8, color: RokColor.cardBorder })
+                .clip(true)
+              }
+            }
+            .width('100%')
+            .padding({ left: 16, right: 16, bottom: Math.max(28, this.avoidBottomVp + 18) })
+          } else {
           Column({ space: 16 }) {
             // Security Explanation Banner
             Row({ space: 10 }) {
@@ -400,11 +578,7 @@ export struct VaultSheet {
 
             // Section 1: Saved Vault Secrets
             Column({ space: 6 }) {
-              Text(RBL($r('app.string.saved_vault_secrets')))
-                .fontSize(12)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(RokColor.textSecondary)
-                .padding({ left: 6 })
+              SubHeaderV2({ title: new SubHeaderV2Title({ primaryTitle: RBL($r('app.string.saved_vault_secrets')) }) })
 
               Column() {
                 if (this.loading) {
@@ -464,32 +638,30 @@ export struct VaultSheet {
                           .alignItems(HorizontalAlign.Start)
                           .layoutWeight(1)
 
-                          Row() {
-                            RokIcon({ name: 'pencil', iconSize: 15, color: RokColor.textSecondary })
-                          }
-                          .width(34)
-                          .height(34)
-                          .justifyContent(FlexAlign.Center)
-                          .backgroundColor(RokColor.inputBg)
-                          .borderRadius(17)
-                          .clickEffect(RokHarmonyEffects.tactileLight())
-                          .onClick(() => {
-                            this.draftKey = ri.item.name;
-                            this.draftValue = '';
-                            this.addPanelOpen = true;
+                          RokCircleIconButton({
+                            iconName: 'pencil',
+                            buttonSize: 34,
+                            iconSize: 15,
+                            iconColor: RokColor.textSecondary,
+                            bgColor: RokColor.inputBg,
+                            strokeColor: Color.Transparent,
+                            onTap: () => {
+                              this.draftKey = ri.item.name;
+                              this.draftValue = '';
+                              this.addPanelOpen = true;
+                            }
                           })
 
-                          Row() {
-                            RokIcon({ name: 'trash', iconSize: 15, color: RokColor.danger })
-                          }
-                          .width(34)
-                          .height(34)
-                          .justifyContent(FlexAlign.Center)
-                          .backgroundColor(RokColor.dangerSoft)
-                          .borderRadius(17)
-                          .clickEffect(RokHarmonyEffects.tactileLight())
-                          .onClick(() => {
-                            this.promptDeleteSecret(ri.item);
+                          RokCircleIconButton({
+                            iconName: 'trash',
+                            buttonSize: 34,
+                            iconSize: 15,
+                            iconColor: RokColor.danger,
+                            bgColor: RokColor.dangerSoft,
+                            strokeColor: Color.Transparent,
+                            onTap: () => {
+                              this.promptDeleteSecret(ri.item);
+                            }
                           })
                         }
                         .width('100%')
@@ -647,6 +819,7 @@ export struct VaultSheet {
             right: 16,
             bottom: Math.max(28, this.avoidBottomVp + 18)
           })
+          }
         }
         .align(Alignment.Top)
         .edgeEffect(EdgeEffect.Spring)

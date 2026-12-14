@@ -9,7 +9,8 @@ export function modelState(raw: Object): ModelConfigState {
   const config = fields(raw); const routes = fields(config['scenarioRoutes']); const bots = fields(config['botRoutes']);
   const primary = fields(config['defaultRoute']);
   const scenarios: ScenarioRoutesConfig = { suggestions: profileId(routes['suggestions']), compaction: profileId(routes['summarization']),
-    memory: profileId(routes['memoryExtraction']), autoReview: profileId(routes['autoReview']), subagent: profileId(routes['subagent']), automation: profileId(routes['automation']) };
+    memory: profileId(routes['memoryExtraction']), autoReview: profileId(routes['autoReview']), subagent: profileId(routes['subagent']),
+    automation: profileId(routes['automation']), proactive: profileId(routes['proactive']) };
   const state: ModelConfigState = { providers: [], profiles: [], botRoutes: [], scenarioRoutes: scenarios,
     defaultPrimaryProfileId: profileId(primary), defaultFallbackProfileIds: fallbackIds(primary),
     rawAdaptiveRoutingJson: config['adaptiveRouting'] ? JSON.stringify(config['adaptiveRouting']) : '' };
@@ -72,11 +73,34 @@ export function modelBody(state: ModelConfigState, previous: Fields, migrated: b
   for (const bot of state.botRoutes) bots[bot.agentId] = withFallbacks(bot.primaryProfileId, bot.fallbackProfileIds, previousBots[bot.agentId]);
   body['botRoutes'] = bots;
   const scenarios: Fields = {}; const old = fields(previous['scenarioRoutes']); const next = state.scenarioRoutes;
-  const keys = ['suggestions', 'summarization', 'memoryExtraction', 'autoReview', 'subagent', 'automation'];
-  const ids = [next.suggestions, next.compaction, next.memory, next.autoReview, next.subagent, next.automation];
+  const keys = ['suggestions', 'summarization', 'memoryExtraction', 'autoReview', 'subagent', 'automation', 'proactive'];
+  const ids = [next.suggestions, next.compaction, next.memory, next.autoReview, next.subagent, next.automation, next.proactive];
   for (let index = 0; index < keys.length; index++) if (ids[index]) scenarios[keys[index]] = routeFor(ids[index], old[keys[index]]);
   body['scenarioRoutes'] = scenarios;
   if (state.rawAdaptiveRoutingJson.trim()) body['adaptiveRouting'] = JSON.parse(state.rawAdaptiveRoutingJson) as Object;
   if (migrated) body['migrateLegacyRouting'] = true;
+  return body;
+}
+export function memberModelBody(state: ModelConfigState, previous: Fields): Fields {
+  const body: Fields = {};
+  const previousBots = fields(previous['botRoutes']);
+  const bots: Fields = {};
+  for (const bot of state.botRoutes) {
+    if (!bot.primaryProfileId) continue;
+    bots[bot.agentId] = withFallbacks(bot.primaryProfileId, bot.fallbackProfileIds, previousBots[bot.agentId]);
+  }
+  body['botRoutes'] = bots;
+  const hostDefaultId = state.hostDefaultPrimaryProfileId ?? '';
+  if (!state.defaultPrimaryProfileId || (hostDefaultId.length > 0 && state.defaultPrimaryProfileId === hostDefaultId)) {
+    const clearRoute: Fields = {};
+    clearRoute['profileId'] = '';
+    body['userDefaultRoute'] = clearRoute;
+  } else {
+    const selected = state.profiles.find((item: ModelProfileItem): boolean => item.id === state.defaultPrimaryProfileId);
+    const defaultRoute: Fields = {};
+    defaultRoute['profileId'] = state.defaultPrimaryProfileId;
+    defaultRoute['effort'] = selected && selected.reasoningEffort ? selected.reasoningEffort : 'default';
+    body['userDefaultRoute'] = defaultRoute;
+  }
   return body;
 }

@@ -13,8 +13,11 @@ import { VoiceSessionCallbacks } from '../types/RokBackendContracts';
 import { HostError, HostHttp } from '../network/HostHttp';
 import { transcriptPage } from '../api/ConversationProtocol';
 import { argument, fields, messageOf, num, str } from '../api/Wire';
-import { TranscriptEntry } from '../types/RokTypes';
+import { BotVoicePreference, TranscriptEntry } from '../types/RokTypes';
+import { normalizeBotVoicePreference } from '../api/VoiceProtocol';
 import { cleanTextForSpeech, SpeechPlayback, SpeechService } from './SpeechService';
+
+const PREBUFFER_BYTES: number = 46080;
 
 function pcmPeak(buffer: ArrayBuffer): number {
   const samples = new Int16Array(buffer, 0, Math.floor(buffer.byteLength / 2));
@@ -26,6 +29,8 @@ function pcmPeak(buffer: ArrayBuffer): number {
 export class VoiceCallManager {
   private readonly client: HostHttp;
   private readonly speech: SpeechService;
+  private readonly loadPreference?: (agentId: string) => Promise<BotVoicePreference>;
+  private preference: BotVoicePreference = { voiceId: '', speed: 1.0 };
   private agentId: string = '';
   private origin: string = '';
   private lastUserTranscript: string = '';
@@ -62,6 +67,7 @@ export class VoiceCallManager {
   private queue: Array<Uint8Array> = [];
   private offset: number = 0;
   private queued: number = 0;
+  private bufferingAudio: boolean = true;
   private ack: string = '';
   private generation: number = 0;
   private active: boolean = false;
@@ -69,7 +75,12 @@ export class VoiceCallManager {
   private background: boolean = false;
   private opening?: Promise<boolean>;
   private closing?: Promise<void>;
-  constructor(client: HostHttp, speech?: SpeechService) { this.client = client; this.speech = speech ?? new SpeechService(client); }
+  constructor(client: HostHttp, speech?: SpeechService, loadPreference?: (agentId: string) => Promise<BotVoicePreference>) {
+    this.client = client; this.speech = speech ?? new SpeechService(client); this.loadPreference = loadPreference;
+  }
+  setLiveVoicePreference(agentId: string, pref: BotVoicePreference): void {
+    if (agentId === this.agentId) this.preference = normalizeBotVoicePreference(pref);
+  }
   isRunning(): boolean { return this.active; }
   isMuted(): boolean { return this.muted; }
   isSpeakerOn(): boolean { return this.speakerOn; }
@@ -119,12 +130,22 @@ export class VoiceCallManager {
   }
   private async begin(context: common.UIAbilityContext, agentId: string, callbacks: VoiceSessionCallbacks, epoch: number): Promise<boolean> {
     this.context = context; this.callbacks = callbacks; this.muted = false; this.agentId = agentId;
+    const initial: BotVoicePreference = { voiceId: '', speed: 1.0 };
+    this.preference = initial; this.bufferingAudio = true;
     try {
       this.setPhase('connecting');
       const permission = await abilityAccessCtrl.createAtManager().requestPermissionsFromUser(context, ['ohos.permission.MICROPHONE']);
       this.check(epoch); if (permission.authResults[0] !== 0) throw new Error('Microphone permission denied');
       const target = await this.client.endpoint(); this.check(epoch); this.origin = target.origin;
       const mint = argument('agentId', agentId); mint['audioProcessing'] = 'native-aec-v1';
+      if (this.loadPreference) {
+        const saved = await this.loadPreference(agentId); this.check(epoch);
+        if (this.preference === initial) this.setLiveVoicePreference(agentId, saved);
+      }
+      const pref = this.preference;
+      if (pref.voiceId.length > 0 || Math.abs(pref.speed - 1.0) >= 0.01) {
+        const voiceBody = argument('id', pref.voiceId); voiceBody['speed'] = pref.speed; mint['voice'] = voiceBody;
+      }
       let secret = ''; let nativeInput = false;
       try {
         const ticket = fields(await this.client.json('/local/voice/session', http.RequestMethod.POST, mint));
@@ -247,7 +268,7 @@ export class VoiceCallManager {
         else this.debounce = setTimeout((): void => {
           if (!live(id) || !this.partial) return;
           this.debouncedWindow = true; this.submitPartial(); this.finishWindow(id);
-        }, 900);
+        }, 550);
       },
       onComplete: (id: string): void => {
         if (!live(id)) return;
@@ -299,7 +320,7 @@ export class VoiceCallManager {
   private send(body: Object): void { this.socket?.send(JSON.stringify(body)).catch((error: Error): void => CoreLogger.warn('VoiceCallManager', 'send', error)); }
   private cancelTurn(): void {
     this.turnEpoch++;
-    this.queue = []; this.offset = 0; this.queued = 0; this.ack = ''; this.assistantText = '';
+    this.queue = []; this.offset = 0; this.queued = 0; this.ack = ''; this.assistantText = ''; this.bufferingAudio = true;
     this.onDrain?.(); this.onDrain = undefined;
     clearInterval(this.pulse); this.pulse = -1;
     clearTimeout(this.turnDeadline); this.turnDeadline = -1;
@@ -341,6 +362,7 @@ export class VoiceCallManager {
       return;
     }
     if (this.chatTurnFallback || this.userSpeaking) return;
+    if (type === 'response.created') { this.bufferingAudio = true; return; }
     if (type === 'response.audio.delta' || type === 'response.output_audio.delta') {
       const data = this.b64.decodeSync(str(event['delta']));
       if (data.length && this.queued + data.length <= 24000 * 2 * 180) {
@@ -424,12 +446,14 @@ export class VoiceCallManager {
   private async speakReply(text: string, turn: number): Promise<void> {
     let bytes: ArrayBuffer | undefined;
     try {
-      const response = await this.client.raw('/local/audio/speech', http.RequestMethod.POST, argument('text', text), 60000, '', true);
+      const body = argument('text', text); body['voice'] = this.preference.voiceId; body['speed'] = this.preference.speed;
+      const response = await this.client.raw('/local/audio/speech', http.RequestMethod.POST, body, 60000, '', true);
       if (response.result instanceof ArrayBuffer && response.result.byteLength) bytes = response.result;
     } catch (error) { if (error instanceof HostError && (error.code === 401 || error.code === 403)) throw error; }
     if (!this.current(turn)) return;
     const pcm = bytes ? this.speech.callPcm(bytes) : null;
     if (pcm && this.speaker) {
+      this.bufferingAudio = false;
       this.setPhase('speaking'); this.queued += pcm.length; this.queue.push(pcm);
       await new Promise<void>((resolve: () => void): void => {
         if (!this.queue.length || !this.current(turn)) { resolve(); return; }
@@ -449,22 +473,29 @@ export class VoiceCallManager {
   }
   private render(buffer: ArrayBuffer): audio.AudioDataCallbackResult {
     const dest = new Uint8Array(buffer); dest.fill(0); let written: number = 0;
-    while (written < dest.length && this.queue.length) {
+    if (this.queued >= PREBUFFER_BYTES || this.ack.length > 0) this.bufferingAudio = false;
+    while (!this.bufferingAudio && written < dest.length && this.queue.length) {
       const first = this.queue[0]; const amount = Math.min(first.length - this.offset, dest.length - written);
       dest.set(first.subarray(this.offset, this.offset + amount), written); written += amount; this.offset += amount; this.queued -= amount;
       if (this.offset === first.length) { this.queue.shift(); this.offset = 0; }
     }
     if (written) this.callbacks?.onAudioLevel?.(pcmPeak(buffer));
-    else {
+    else if (this.queue.length === 0) {
       if (!this.playback && this.phase === 'speaking') { this.callbacks?.onAudioLevel?.(0); this.setPhase('listening'); }
       this.onDrain?.(); this.onDrain = undefined;
     }
     if (!written && this.ack) { const done = argument('type', 'response.playback.done'); done['item_id'] = this.ack; this.ack = ''; this.send(done); }
+    if (this.queue.length === 0 && this.ack.length === 0) this.bufferingAudio = true;
     return audio.AudioDataCallbackResult.VALID;
   }
   async stop(): Promise<void> {
     if (this.closing) return this.closing;
+    const pendingAck = this.queue.length === 0 ? this.ack : '';
     this.generation++; this.active = false; this.cancelTurn(); this.clearPartial();
+    if (pendingAck && this.socket) {
+      const done = argument('type', 'response.playback.done'); done['item_id'] = pendingAck;
+      this.send(done);
+    }
     this.closing = this.finish();
     try { await this.closing; } finally { this.closing = undefined; }
   }

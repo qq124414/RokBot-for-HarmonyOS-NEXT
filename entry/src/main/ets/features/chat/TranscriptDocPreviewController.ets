@@ -1,15 +1,24 @@
 import { common } from '@kit.AbilityKit';
 import { UIContext } from '@kit.ArkUI';
-import { AttachmentTextPreview, TranscriptAttachment } from '@rokbot/core';
-import { detectCodeLanguage, extractInlineHtmlBlock } from '../../components/common/RokCodeHighlighter';
+import {
+  AttachmentTextPreview,
+  detectCodeLanguage,
+  extractInlineHtmlBlock,
+  TranscriptAttachment
+} from '@rokbot/core';
+import { detectOfficeDocumentKind } from '../../components/common/RokOfficeHtmlRenderer';
 import { RokAppStore } from '../../state/RokAppStore';
 import { RBL } from '../../theme/RokLocalize';
 import {
+  exportLocalTempFileToPicker,
+  inferStandardMimeType,
   openAttachmentInHarmonySystemPreview,
+  openHarmonyNativePreviewOrShare,
   resolveAttachmentToLocalStaging,
   saveTranscriptAttachmentToSystemFiles
 } from './AttachmentActionHelper';
 import { isMessageHtmlAttachment } from './cards/MessageAttachmentsGrid';
+import { loadOfficeHtmlPreviewFromLocalFile } from './OfficePreviewLoader';
 import { RokHarmonyShareSession, RokKnockSharePayload } from './RokHarmonyShareController';
 
 @ObservedV2
@@ -17,6 +26,8 @@ export class TranscriptDocPreviewController {
   @Trace open: boolean = false;
   @Trace loading: boolean = false;
   @Trace pdfLocalPath: string = '';
+  @Trace stagedLocalPath: string = '';
+  @Trace officePlainText: string = '';
   @Trace preview: AttachmentTextPreview = {
     ok: false,
     kind: 'text',
@@ -90,14 +101,16 @@ export class TranscriptDocPreviewController {
       if (att === null) {
         return null;
       }
-      const localPath = await resolveAttachmentToLocalStaging(
-        abilityCtx,
-        store,
-        this.activeAgentId,
-        att,
-        '',
-        this.preview.ok ? this.preview.text : ''
-      );
+      const localPath = this.stagedLocalPath.length > 0
+        ? this.stagedLocalPath
+        : await resolveAttachmentToLocalStaging(
+            abilityCtx,
+            store,
+            this.activeAgentId,
+            att,
+            '',
+            (this.preview.ok && this.preview.kind !== 'office' && this.preview.kind !== 'pdf') ? this.preview.text : ''
+          );
       if (localPath.length === 0) {
         return null;
       }
@@ -162,9 +175,20 @@ export class TranscriptDocPreviewController {
     if (target === null) {
       return;
     }
-    const inlineText = (this.preview.ok && !this.preview.truncated) ? this.preview.text : '';
-    if (this.preview.kind !== 'html') {
+    const staged = this.stagedLocalPath;
+    const isBinaryDoc = this.preview.kind === 'office' || this.preview.kind === 'pdf';
+    const inlineText = (!isBinaryDoc && this.preview.ok && !this.preview.truncated) ? this.preview.text : '';
+    if (this.preview.kind !== 'html' && this.preview.kind !== 'office') {
       this.close();
+    }
+    if (staged.length > 0) {
+      const mime = inferStandardMimeType(target.name || staged, target.mimeType);
+      void openHarmonyNativePreviewOrShare(abilityCtx, staged, target.name || 'attachment', mime).then((opened: boolean) => {
+        if (!opened) {
+          void exportLocalTempFileToPicker(abilityCtx, uiCtx, staged, target.name || 'attachment');
+        }
+      });
+      return;
     }
     void openAttachmentInHarmonySystemPreview(abilityCtx, uiCtx, store, this.activeAgentId, target, '', inlineText);
   }
@@ -174,7 +198,12 @@ export class TranscriptDocPreviewController {
     if (target === null) {
       return;
     }
-    const inlineText = (this.preview.ok && !this.preview.truncated) ? this.preview.text : '';
+    if (this.stagedLocalPath.length > 0) {
+      void exportLocalTempFileToPicker(abilityCtx, uiCtx, this.stagedLocalPath, target.name || 'attachment');
+      return;
+    }
+    const isBinaryDoc = this.preview.kind === 'office' || this.preview.kind === 'pdf';
+    const inlineText = (!isBinaryDoc && this.preview.ok && !this.preview.truncated) ? this.preview.text : '';
     void saveTranscriptAttachmentToSystemFiles(abilityCtx, uiCtx, store, this.activeAgentId, target, '', inlineText);
   }
 
@@ -193,6 +222,91 @@ export class TranscriptDocPreviewController {
     this.activeAgentId = agentId;
     this.activeAttachment = resolvedAtt;
     this.pdfLocalPath = '';
+    this.stagedLocalPath = '';
+    this.officePlainText = '';
+
+    const probeName = resolvedAtt.name || resolvedAtt.path || (resolvedAtt.url.startsWith('data:') ? '' : resolvedAtt.url);
+    const officeKind = preloadedKind === 'office'
+      ? (detectOfficeDocumentKind(probeName, resolvedAtt.mimeType) || 'word')
+      : detectOfficeDocumentKind(probeName, resolvedAtt.mimeType);
+
+    if (!isPdf && officeKind.length > 0) {
+      const resolvedMime = inferStandardMimeType(probeName, resolvedAtt.mimeType);
+      this.preview = {
+        ok: false,
+        kind: 'office',
+        title: resolvedAtt.name || 'document',
+        mimeType: resolvedMime,
+        text: '',
+        sizeBytes: resolvedAtt.sizeBytes,
+        truncated: false,
+        error: ''
+      };
+      this.loading = true;
+      this.scheduleRootSheetOpen();
+      try {
+        const localPath = await resolveAttachmentToLocalStaging(abilityCtx, store, agentId, resolvedAtt, '', '');
+        if (seq !== this.loadSeq) {
+          return;
+        }
+        if (localPath.length === 0) {
+          throw new Error(RBL($r('app.string.failed_to_read_document')));
+        }
+        this.stagedLocalPath = localPath;
+        const parsed = await loadOfficeHtmlPreviewFromLocalFile(abilityCtx, localPath, resolvedAtt.name || localPath, resolvedMime);
+        if (seq !== this.loadSeq) {
+          return;
+        }
+        if (parsed.ok && parsed.html.length > 0) {
+          this.officePlainText = parsed.plainText;
+          this.preview = {
+            ok: true,
+            kind: 'office',
+            title: resolvedAtt.name || 'document',
+            mimeType: resolvedMime,
+            text: parsed.html,
+            sizeBytes: resolvedAtt.sizeBytes > 0 ? resolvedAtt.sizeBytes : parsed.sizeBytes,
+            truncated: false,
+            error: ''
+          };
+          return;
+        }
+        if (!parsed.isZipContainer) {
+          this.close();
+          await openHarmonyNativePreviewOrShare(abilityCtx, localPath, resolvedAtt.name || 'document', resolvedMime);
+          return;
+        }
+        this.preview = {
+          ok: false,
+          kind: 'office',
+          title: resolvedAtt.name || 'document',
+          mimeType: resolvedMime,
+          text: '',
+          sizeBytes: resolvedAtt.sizeBytes > 0 ? resolvedAtt.sizeBytes : parsed.sizeBytes,
+          truncated: false,
+          error: parsed.error
+        };
+      } catch (err) {
+        if (seq !== this.loadSeq) {
+          return;
+        }
+        this.preview = {
+          ok: false,
+          kind: 'office',
+          title: resolvedAtt.name || 'document',
+          mimeType: resolvedMime,
+          text: '',
+          sizeBytes: resolvedAtt.sizeBytes,
+          truncated: false,
+          error: (err as Error).message || RBL($r('app.string.failed_to_read_document'))
+        };
+      } finally {
+        if (seq === this.loadSeq) {
+          this.loading = false;
+        }
+      }
+      return;
+    }
 
     if (isPdf) {
       this.preview = {
@@ -216,6 +330,7 @@ export class TranscriptDocPreviewController {
           throw new Error(RBL($r('app.string.could_not_stage_pdf_file')));
         }
         this.pdfLocalPath = localPath;
+        this.stagedLocalPath = localPath;
         this.preview = {
           ok: true,
           kind: 'pdf',

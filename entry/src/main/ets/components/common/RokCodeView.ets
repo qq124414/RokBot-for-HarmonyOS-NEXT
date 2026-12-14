@@ -1,17 +1,17 @@
 import { LengthMetrics } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { codeStringToColorString, PrismBlock, PrismNode, PrismRes } from '@cangjie-tpc/prism_hybrid';
-import { RokTaskPool } from '@rokbot/core';
-import { RBL } from '../../theme/RokLocalize';
-import { RokHarmonyEffects } from '../../theme/RokHarmonyEffects';
-import { RokColor } from '../../theme/RokTheme';
 import {
   CodeHighlightLine,
   CodeToken,
   codeTokenColor,
   detectCodeLanguage,
+  RokTaskPool,
   tokenizeCodeLines
-} from './RokCodeHighlighter';
+} from '@rokbot/core';
+import { RBL } from '../../theme/RokLocalize';
+import { RokHarmonyEffects } from '../../theme/RokHarmonyEffects';
+import { RokColor } from '../../theme/RokTheme';
 import { RokIcon } from './RokIcon';
 import { RokUiStateV2 } from '../../state/RokUiStateV2';
 
@@ -220,6 +220,7 @@ export struct RokStyledCodeText {
   @Param fontSizeFp: number = 12.5;
   @Param lineHeightFp: number = 19.5;
   @Param maxLinesLimit: number = 400;
+  @Param allowTextSelection: boolean = true;
 
   private readonly textCtrl: TextController = new TextController();
   private mounted: boolean = false;
@@ -279,7 +280,7 @@ export struct RokStyledCodeText {
       .fontSize(this.fontSizeFp)
       .lineHeight(this.lineHeightFp)
       .wordBreak(WordBreak.NORMAL)
-      .copyOption(CopyOptions.LocalDevice)
+      .copyOption(this.allowTextSelection ? CopyOptions.LocalDevice : CopyOptions.None)
       .onAttach(() => {
         this.syncPlainCodeImmediate();
       })

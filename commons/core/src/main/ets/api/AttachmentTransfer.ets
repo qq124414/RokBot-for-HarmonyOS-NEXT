@@ -158,7 +158,10 @@ export async function downloadChunks(client: HostHttp, agentId: string, path: st
     try {
       await readChunks(client, agentId, path, 200 * 1024 * 1024, false, check, (chunk: Chunk): void => {
         if (!file) {
-          dest = tempName(directory, chunk.name || name, chunk.mime || fallbackMime);
+          const preferredName = (chunk.name && /\.[A-Za-z0-9]{1,10}$/.test(chunk.name))
+            ? chunk.name
+            : (name || chunk.name);
+          dest = tempName(directory, preferredName, chunk.mime || fallbackMime);
           file = fileIo.openSync(dest, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC | fileIo.OpenMode.NOFOLLOW);
         }
         writeChunk(file.fd, chunk.bytes.buffer.slice(chunk.bytes.byteOffset, chunk.bytes.byteOffset + chunk.bytes.byteLength) as ArrayBuffer);

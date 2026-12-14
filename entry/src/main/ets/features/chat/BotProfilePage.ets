@@ -1,3 +1,5 @@
+import { SubHeaderV2, SubHeaderV2Title } from '@kit.ArkUI';
+import { util } from '@kit.ArkTS';
 import { HdsColorPicker, HdsColorPickerTabType } from '@kit.UIDesignKit';
 import {
   AgentAutomationItem,
@@ -5,10 +7,19 @@ import {
   BotUsageQuickSummary,
   ModelConfigState,
   ModelProfileItem,
-  RokAgentSummary
+  RokAgentSummary,
+  SendPromptInput
 } from '@rokbot/core';
 import { countActiveAutomations } from '../automations/AutomationScheduleHelper';
 import { ActiveSheetKind, RokAppStore } from '../../state/RokAppStore';
+import {
+  allowedModelProfileIds,
+  canManageAutomationsPermission,
+  canMemberSwitchModelInChat,
+  canUseVirtualComputerPermission,
+  canUseVoicePermission
+} from '../../state/RokAccountAndPermissionStore';
+import { RokTaskAndProactiveStore } from '../../state/RokTaskAndProactiveStore';
 import { RokRouteDestination, RokWorkspaceController } from '../../state/RokWorkspaceController';
 import { RokUiStateV2 } from '../../state/RokUiStateV2';
 import { RBL } from '../../theme/RokLocalize';
@@ -26,6 +37,10 @@ import {
   RokBotShapeItem
 } from '../../components/common/RokBotAvatarData';
 import { RokIcon } from '../../components/common/RokIcon';
+import { RokChoiceOption, RokChoiceSheet } from '../../components/common/RokChoiceSheet';
+import { RokBotListRow } from '../../components/common/RokBotComponents';
+import { RokBadgeTone, RokCircleIconButton, RokStatusBadge } from '../../components/common/RokSurfaceKit';
+import { formatVoicePrefSummary, formatVoiceSpeedLabel, VoicePreferenceSheet } from '../voice/VoicePreferenceSheet';
 
 @Builder
 export function BotProfileRouteBuilder(): void {
@@ -59,20 +74,6 @@ struct BotProfileRouteView {
       },
       onClose: () => this.ws.popRoute()
     })
-  }
-}
-
-@ComponentV2
-struct BotProfileSectionHeading {
-  @Param title: string = '';
-
-  build() {
-    Text(this.title)
-      .fontSize(12.5)
-      .fontWeight(FontWeight.Bold)
-      .fontColor(RokColor.textSecondary)
-      .width('100%')
-      .padding({ left: 4, top: 2 })
   }
 }
 
@@ -125,22 +126,51 @@ struct BotProfileHubRow {
   @Param icon: string = '';
   @Param label: string = '';
   @Param meta: string = '';
+  @Param metaTone: RokBadgeTone | null = null;
+  @Param activePulse: boolean = false;
   @Param showDivider: boolean = true;
   @Event onTap: () => void = () => {};
+
+  private iconTintColor(): ResourceColor {
+    if (this.metaTone === 'warning') {
+      return RokColor.warning;
+    }
+    if (this.metaTone === 'info') {
+      return RokColor.blueAccent;
+    }
+    if (this.metaTone === 'success') {
+      return RokColor.success;
+    }
+    return RokColor.textSecondary;
+  }
 
   build() {
     Column() {
       Row({ space: 14 }) {
-        RokIcon({ name: this.icon, iconSize: 20, color: RokColor.textSecondary })
+        RokIcon({
+          name: this.icon,
+          iconSize: 20,
+          color: this.iconTintColor(),
+          pulse: this.activePulse
+        })
         Text(this.label)
           .fontSize(15.5)
           .fontColor(RokColor.textPrimary)
           .layoutWeight(1)
         if (this.meta.length > 0) {
-          Text(this.meta)
-            .fontSize(13.5)
-            .fontColor(RokColor.textSecondary)
-            .contentTransition(new NumericTextTransition({ flipDirection: FlipDirection.DOWN }))
+          if (this.metaTone !== null) {
+            RokStatusBadge({
+              text: this.meta,
+              tone: this.metaTone,
+              pulse: this.activePulse,
+              compact: true
+            })
+          } else {
+            Text(this.meta)
+              .fontSize(13.5)
+              .fontColor(RokColor.textSecondary)
+              .contentTransition(new NumericTextTransition({ flipDirection: FlipDirection.DOWN }))
+          }
         }
         RokIcon({ name: 'chevronRight', iconSize: 16, color: RokColor.textTertiary })
       }
@@ -167,6 +197,7 @@ export struct BotProfilePage {
   @Param agent: RokAgentSummary | null = null;
 
   @Local ui: RokUiStateV2 = RokUiStateV2.connect();
+  @Local private taskStore: RokTaskAndProactiveStore = RokTaskAndProactiveStore.connect();
 
   @Event onClose: () => void = () => {};
   @Event onNavigatePage: (target: ActiveSheetKind) => void = () => {};
@@ -190,6 +221,9 @@ export struct BotProfilePage {
   @Local savingProfile: boolean = false;
   @Local editError: string = '';
   @Local customColorSheetOpen: boolean = false;
+  @Local voicePrefSheetOpen: boolean = false;
+  @Local voicePrefSummary: string = '';
+  @Local memberModelSheetOpen: boolean = false;
 
   @Local notifyEnabled: boolean = true;
   @Local pinnedLocal: boolean = false;
@@ -503,6 +537,85 @@ export struct BotProfilePage {
     return String(this.activeRoutineCount) + RBL($r('app.string.active'));
   }
 
+  private isZhLocale(): boolean {
+    const lang = this.ui.appLanguage === 'system' ? this.ui.systemLanguage : this.ui.appLanguage;
+    return lang.toLowerCase().startsWith('zh') || lang.length === 0;
+  }
+
+  private taskProgressBadgeText(): string {
+    if (this.agent === null) {
+      return '';
+    }
+    const cap = this.taskStore.capsuleForAgent(this.agent.id, true, this.isZhLocale());
+    if (!cap.visible) {
+      return '';
+    }
+    if (cap.phase === 'stalled') {
+      return RBL($r('app.string.b1_worker_stalled'));
+    }
+    if (cap.blockedCount > 0 || cap.phase === 'blocked') {
+      return RBL($r('app.string.b1_status_for_review'));
+    }
+    if (cap.ratioText.length > 0) {
+      return cap.ratioText;
+    }
+    const count = cap.openCount + cap.runningWorkerCount;
+    return count > 0 ? RBL($r('app.string.b1_tasks_open_fmt'), String(count)) : '';
+  }
+
+  private taskProgressTone(): RokBadgeTone | null {
+    if (this.agent === null) {
+      return null;
+    }
+    const cap = this.taskStore.capsuleForAgent(this.agent.id, true, this.isZhLocale());
+    if (!cap.visible) {
+      return null;
+    }
+    if (cap.phase === 'stalled' || cap.phase === 'blocked' || cap.blockedCount > 0) {
+      return 'warning';
+    }
+    if (cap.runningWorkerCount > 0 || cap.phase === 'working') {
+      return 'info';
+    }
+    if (cap.phase === 'done') {
+      return 'success';
+    }
+    return null;
+  }
+
+  private isTaskProgressPulsing(): boolean {
+    if (this.agent === null) {
+      return false;
+    }
+    const cap = this.taskStore.capsuleForAgent(this.agent.id, true, this.isZhLocale());
+    return cap.visible && (cap.runningWorkerCount > 0 || cap.phase === 'working' || cap.phase === 'stalled' || cap.blockedCount > 0);
+  }
+
+  private computerTone(): RokBadgeTone | null {
+    if (this.agent !== null && this.store.boxHandoffs.has(this.agent.id)) {
+      return 'warning';
+    }
+    if (this.agent !== null && this.agent.backgroundRunning === true &&
+      (this.agent.backgroundSubagentType === 'computerUse' || this.agent.backgroundSubagentType === 'browserUse')) {
+      return 'info';
+    }
+    if (this.computerStatusKind === 'running') {
+      return 'info';
+    }
+    return null;
+  }
+
+  private isComputerPulsing(): boolean {
+    if (this.agent === null) {
+      return false;
+    }
+    if (this.store.boxHandoffs.has(this.agent.id)) {
+      return true;
+    }
+    return this.agent.backgroundRunning === true &&
+      (this.agent.backgroundSubagentType === 'computerUse' || this.agent.backgroundSubagentType === 'browserUse');
+  }
+
   private computerBadgeText(): string {
     if (this.agent !== null && this.store.foreverBoxByAgent.get(this.agent.id)?.mode === 'none') {
       return 'No-Box';
@@ -612,6 +725,23 @@ export struct BotProfilePage {
         this.computerStatusKind = box.running ? 'running' : 'idle';
       }
     }).catch((): void => {});
+
+    void this.taskStore.refreshAgentTasks(core, agentId);
+
+    if (!isGroup) {
+      void Promise.all([
+        core.loadBotVoicePreference(agentId),
+        core.getVoiceOptions()
+      ]).then((pair): void => {
+        if (this.isCurrentMetaLoad(seq, agentId)) {
+          const pref = pair[0];
+          const opts = pair[1];
+          this.voicePrefSummary = pref.voiceId.trim().length > 0
+            ? formatVoicePrefSummary(pref, opts.voices)
+            : formatVoiceSpeedLabel(pref.speed);
+        }
+      }).catch((): void => {});
+    }
   }
 
   private async loadBotMeta(agentId: string): Promise<void> {
@@ -798,24 +928,87 @@ export struct BotProfilePage {
     .padding({ left: 16, right: 16, top: 8, bottom: Math.max(20, this.avoidBottomVp + 12) })
   }
 
+  private memberAllowedModelOptions(): Array<RokChoiceOption> {
+    const ids = allowedModelProfileIds(this.store.hostStatus);
+    const out: Array<RokChoiceOption> = [];
+    for (let i = 0; i < ids.length; i++) {
+      out.push({
+        id: ids[i],
+        title: ids[i],
+        subtitle: ''
+      });
+    }
+    return out;
+  }
+
+  private async handleMemberSwitchModel(profileId: string): Promise<void> {
+    if (this.agent === null || profileId.trim().length === 0) {
+      return;
+    }
+    const promptText = RBL($r('app.string.b3_member_switch_model_prompt_fmt'), profileId.trim());
+    const input: SendPromptInput = {
+      agentId: this.agent.id,
+      clientNonce: 'msw_' + util.generateRandomUUID(true),
+      prompt: promptText,
+      replyToId: '',
+      attachmentPaths: [],
+      attachmentNames: [],
+      isFork: false
+    };
+    try {
+      const res = await this.store.requireCore().sendPrompt(input);
+      if (res.accepted) {
+        this.modelRouteSummary = profileId.trim();
+        RokHarmonyEffects.showSnackBar(
+          this.getUIContext(),
+          RBL($r('app.string.b3_member_switch_sent_toast'), profileId.trim())
+        );
+      }
+    } catch {}
+  }
+
+  @Builder
+  private buildMemberModelSheet(): void {
+    RokChoiceSheet({
+      multiSelect: false,
+      options: this.memberAllowedModelOptions(),
+      selectedIds: [this.store.hostStatus.modelPolicy?.profileId ?? ''],
+      onSelectSingle: (picked: string) => {
+        this.memberModelSheetOpen = false;
+        void this.handleMemberSwitchModel(picked);
+      },
+      onConfirmMulti: () => {},
+      onClose: () => {
+        this.memberModelSheetOpen = false;
+      }
+    })
+  }
+
+  @Builder
+  private buildVoicePrefSheet(): void {
+    VoicePreferenceSheet({
+      agentId: this.agent !== null ? this.agent.id : '',
+      inActiveCall: false,
+      onPreferenceChanged: (summary: string) => {
+        this.voicePrefSummary = summary;
+      }
+    })
+  }
+
   build() {
     Column() {
-      // Official Phone Bot Profile Topbar with HarmonyOS native ImmersiveMaterial + pointLight
+      // Official Phone Bot Profile Topbar using shared native RokCircleIconButton
       Row() {
         Row({ space: 10 }) {
-          Row() {
-            RokIcon({ name: 'chevronLeft', iconSize: 22, color: RokColor.textPrimary, weight: FontWeight.Medium })
-          }
-          .width(42)
-          .height(42)
-          .justifyContent(FlexAlign.Center)
-          .backgroundColor(RokColor.glassFloating)
-          .backdropBlur(36)
-          .borderRadius(21)
-          .border({ width: 0.6, color: RokColor.glassBorder })
-          .shadow({ radius: 16, color: RokColor.glassShadow, offsetX: 0, offsetY: 3 })
-          .clickEffect(RokHarmonyEffects.tactileLight())
-          .onClick(() => this.onClose())
+          RokCircleIconButton({
+            iconName: 'chevronLeft',
+            buttonSize: 42,
+            iconSize: 22,
+            iconWeight: FontWeight.Medium,
+            iconColor: RokColor.textPrimary,
+            glass: true,
+            onTap: () => this.onClose()
+          })
 
           Text(
             this.agent !== null && this.agent.isGroup
@@ -831,43 +1024,32 @@ export struct BotProfilePage {
 
         if (this.agent !== null) {
           Row({ space: 8 }) {
-            Row() {
-              RokIcon({
-                name: 'pin',
-                iconSize: 19,
-                color: this.pinnedLocal ? RokColor.blueAccent : RokColor.textPrimary
-              })
-            }
-            .width(44)
-            .height(44)
-            .justifyContent(FlexAlign.Center)
-            .backgroundColor(RokColor.glassFloating)
-            .backdropBlur(36)
-            .borderRadius(22)
-            .border({ width: 0.6, color: RokColor.glassBorder })
-            .shadow({ radius: 16, color: RokColor.glassShadow, offsetX: 0, offsetY: 3 })
-            .clickEffect(RokHarmonyEffects.tactileLight())
-            .onClick(() => {
-              if (this.agent !== null) {
-                this.pinnedLocal = !this.pinnedLocal;
-                this.onTogglePin(this.agent);
+            RokCircleIconButton({
+              iconName: 'pin',
+              buttonSize: 44,
+              iconSize: 19,
+              iconWeight: this.pinnedLocal ? FontWeight.Medium : FontWeight.Regular,
+              iconColor: this.pinnedLocal ? RokColor.blueAccent : RokColor.textPrimary,
+              highlighted: this.pinnedLocal,
+              glass: true,
+              onTap: () => {
+                if (this.agent !== null) {
+                  this.pinnedLocal = !this.pinnedLocal;
+                  this.onTogglePin(this.agent);
+                }
               }
             })
 
-            Row() {
-              RokIcon({ name: 'trash', iconSize: 19, color: RokColor.danger })
-            }
-            .width(44)
-            .height(44)
-            .justifyContent(FlexAlign.Center)
-            .backgroundColor(RokColor.glassFloating)
-            .backdropBlur(36)
-            .borderRadius(22)
-            .border({ width: 0.6, color: RokColor.glassBorder })
-            .shadow({ radius: 16, color: RokColor.glassShadow, offsetX: 0, offsetY: 3 })
-            .clickEffect(RokHarmonyEffects.tactileLight())
-            .onClick(() => {
-              this.promptDeleteBot();
+            RokCircleIconButton({
+              iconName: 'trash',
+              buttonSize: 44,
+              iconSize: 19,
+              iconWeight: FontWeight.Regular,
+              iconColor: RokColor.danger,
+              glass: true,
+              onTap: () => {
+                this.promptDeleteBot();
+              }
             })
           }
         }
@@ -1199,7 +1381,7 @@ export struct BotProfilePage {
             } else {
               // About / Intro Section (1:1 parity with original Bot details)
               Column({ space: 8 }) {
-                BotProfileSectionHeading({ title: RBL($r('app.string.about')) })
+                SubHeaderV2({ title: new SubHeaderV2Title({ primaryTitle: RBL($r('app.string.about')) }) })
                 Row() {
                   Text(
                     (this.agent.description.trim().length > 0 ? this.agent.description.trim() : this.agent.title.trim()).length > 0
@@ -1232,6 +1414,7 @@ export struct BotProfilePage {
                 })
               }
               .width('100%')
+              .transition(RokHarmonyEffects.inlineCardTransition())
             }
 
             // Group Members Management Section (View, Tap to open 1:1, Add/Remove via setGroupMembers)
@@ -1271,55 +1454,20 @@ export struct BotProfilePage {
                   if (!this.editingMembers) {
                     Repeat<RokAgentSummary>(this.resolvedGroupMembers())
                       .each((ri: RepeatItem<RokAgentSummary>) => {
-                        Column() {
-                          Row({ space: 12 }) {
-                            RokAvatar({
-                              agentId: ri.item.id,
-                              name: ri.item.name,
-                              avatarDataUrl: ri.item.avatarDataUrl,
-                              avatarUrl: ri.item.avatarUrl,
-                              avatarColor: ri.item.avatarColor,
-                              avatarShape: ri.item.avatarShape,
-                              running: ri.item.running,
-                              hideStatusBadge: true,
-                              avatarSize: 34
-                            })
-                            Column({ space: 2 }) {
-                              Text(ri.item.name || 'Bot')
-                                .fontSize(15)
-                                .fontWeight(FontWeight.Medium)
-                                .fontColor(RokColor.textPrimary)
-                                .maxLines(1)
-                                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                              if ((ri.item.description || ri.item.title).trim().length > 0) {
-                                Text((ri.item.description || ri.item.title).trim())
-                                  .fontSize(12)
-                                  .fontColor(RokColor.textSecondary)
-                                  .maxLines(1)
-                                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                              }
-                            }
-                            .alignItems(HorizontalAlign.Start)
-                            .layoutWeight(1)
-                            RokIcon({ name: 'chevronRight', iconSize: 16, color: RokColor.textTertiary })
-                          }
-                          .width('100%')
-                          .constraintSize({ minHeight: 54 })
-                          .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-                          .clickEffect(RokHarmonyEffects.tactileLight())
-                          .onClick(() => {
+                        RokBotListRow({
+                          agentId: ri.item.id,
+                          agent: ri.item,
+                          name: ri.item.name || 'Bot',
+                          subtitle: (ri.item.description || ri.item.title).trim(),
+                          avatarSize: 34,
+                          animateAvatar: ri.item.running,
+                          showStatusBadge: false,
+                          showChevron: true,
+                          showDivider: ri.index < this.resolvedGroupMembers().length - 1,
+                          onTap: () => {
                             this.onOpenAgent(ri.item.id);
-                          })
-
-                          if (ri.index < this.resolvedGroupMembers().length - 1) {
-                            Row()
-                              .width('100%')
-                              .height(0.6)
-                              .backgroundColor(RokColor.divider)
-                              .margin({ left: 60 })
                           }
-                        }
-                        .width('100%')
+                        })
                       })
                       .key((m: RokAgentSummary) => 'gm_' + m.id + '_' + m.avatarColor + '_' + m.avatarShape)
                   } else {
@@ -1400,6 +1548,7 @@ export struct BotProfilePage {
                     }
                     .width('100%')
                     .padding({ left: 14, right: 14, top: 10, bottom: 12 })
+                    .transition(RokHarmonyEffects.expandRevealTransition())
                   }
                 }
                 .width('100%')
@@ -1413,7 +1562,7 @@ export struct BotProfilePage {
 
             // Model & Status Section (1:1 parity with Web Bot/Group details)
             Column({ space: 8 }) {
-              BotProfileSectionHeading({ title: RBL($r('app.string.model_status')) })
+              SubHeaderV2({ title: new SubHeaderV2Title({ primaryTitle: RBL($r('app.string.model_status')) }) })
               Column() {
                 BotProfileFactRow({
                   icon: 'cpu',
@@ -1423,10 +1572,20 @@ export struct BotProfilePage {
                   onTap: () => {
                     if (this.store.canConfigureModels()) {
                       this.onNavigatePage('models');
+                    } else if (canMemberSwitchModelInChat(this.store.hostStatus) &&
+                      this.memberAllowedModelOptions().length > 0) {
+                      this.memberModelSheetOpen = true;
                     } else {
                       RokHarmonyEffects.showSnackBar(this.getUIContext(), RBL($r('app.string.member_model_readonly_notice')));
                     }
                   }
+                })
+                BotProfileFactRow({
+                  icon: 'layers',
+                  label: RBL($r('app.string.ctx_window_title')),
+                  valueText: RBL($r('app.string.ctx_window_subtitle')),
+                  showDivider: true,
+                  onTap: () => this.onNavigatePage('context')
                 })
                 BotProfileFactRow({
                   icon: 'scanFrame',
@@ -1453,16 +1612,57 @@ export struct BotProfilePage {
 
             // Quick Actions Section (Routines, Library, Computer, Notifications)
             Column({ space: 8 }) {
-              BotProfileSectionHeading({ title: RBL($r('app.string.quick_actions')) })
+              SubHeaderV2({ title: new SubHeaderV2Title({ primaryTitle: RBL($r('app.string.quick_actions')) }) })
 
               Column() {
                 BotProfileHubRow({
-                  icon: 'clock',
-                  label: RBL($r('app.string.routines')),
-                  meta: this.routineBadgeText(),
+                  icon: 'layers',
+                  label: RBL($r('app.string.b1_task_progress_title')),
+                  meta: this.taskProgressBadgeText(),
+                  metaTone: this.taskProgressTone(),
+                  activePulse: this.isTaskProgressPulsing(),
                   showDivider: true,
-                  onTap: () => this.onNavigatePage('automations')
+                  onTap: () => {
+                    if (this.agent !== null) {
+                      this.taskStore.scopedTasksAgentId = this.agent.id;
+                    }
+                    this.onNavigatePage('tasks');
+                  }
                 })
+                if (!this.agent.isGroup) {
+                  BotProfileHubRow({
+                    icon: 'sparkles',
+                    label: RBL($r('app.string.b1_proactive_interactions')),
+                    meta: '',
+                    showDivider: true,
+                    onTap: () => {
+                      if (this.agent !== null) {
+                        this.taskStore.scopedProactiveAgentId = this.agent.id;
+                      }
+                      this.onNavigatePage('proactive');
+                    }
+                  })
+                  if (canUseVoicePermission(this.store.hostStatus)) {
+                    BotProfileHubRow({
+                      icon: 'phone',
+                      label: RBL($r('app.string.b2_voice_call_hub_label')),
+                      meta: this.voicePrefSummary,
+                      showDivider: true,
+                      onTap: () => {
+                        this.voicePrefSheetOpen = true;
+                      }
+                    })
+                  }
+                }
+                if (canManageAutomationsPermission(this.store.hostStatus)) {
+                  BotProfileHubRow({
+                    icon: 'clock',
+                    label: RBL($r('app.string.routines')),
+                    meta: this.routineBadgeText(),
+                    showDivider: true,
+                    onTap: () => this.onNavigatePage('automations')
+                  })
+                }
                 BotProfileHubRow({
                   icon: 'folder',
                   label: RBL($r('app.string.library')),
@@ -1470,13 +1670,17 @@ export struct BotProfilePage {
                   showDivider: true,
                   onTap: () => this.onNavigatePage('library')
                 })
-                BotProfileHubRow({
-                  icon: 'monitor',
-                  label: RBL($r('app.string.computer')),
-                  meta: this.computerBadgeText(),
-                  showDivider: true,
-                  onTap: () => this.onNavigatePage('computers')
-                })
+                if (canUseVirtualComputerPermission(this.store.hostStatus)) {
+                  BotProfileHubRow({
+                    icon: 'monitor',
+                    label: RBL($r('app.string.computer')),
+                    meta: this.computerBadgeText(),
+                    metaTone: this.computerTone(),
+                    activePulse: this.isComputerPulsing(),
+                    showDivider: true,
+                    onTap: () => this.onNavigatePage('computers')
+                  })
+                }
                 Row({ space: 14 }) {
                   RokIcon({ name: 'bell', iconSize: 20, color: RokColor.textSecondary })
                   Text(RBL($r('app.string.notifications')))
@@ -1563,6 +1767,41 @@ export struct BotProfilePage {
         .layoutWeight(1)
         .scrollBar(BarState.Off)
       }
+
+      // Sibling 0x0 anchor for second native bindSheet (avoids overwriting customColorSheetOpen)
+      Column()
+        .width(0)
+        .height(0)
+        .bindSheet(this.voicePrefSheetOpen, this.buildVoicePrefSheet(), {
+          height: SheetSize.LARGE,
+          dragBar: true,
+          showClose: true,
+          title: {
+            title: RBL($r('app.string.b2_voice_settings_title'))
+          },
+          preferType: SheetType.CENTER,
+          backgroundColor: RokColor.bgSecondary,
+          onDisappear: () => {
+            this.voicePrefSheetOpen = false;
+          }
+        })
+
+      Column()
+        .width(0)
+        .height(0)
+        .bindSheet(this.memberModelSheetOpen, this.buildMemberModelSheet(), {
+          height: SheetSize.MEDIUM,
+          dragBar: true,
+          showClose: true,
+          title: {
+            title: RBL($r('app.string.b3_member_switch_model_title'))
+          },
+          preferType: SheetType.CENTER,
+          backgroundColor: RokColor.bgSecondary,
+          onDisappear: () => {
+            this.memberModelSheetOpen = false;
+          }
+        })
     }
     .width('100%')
     .height('100%')

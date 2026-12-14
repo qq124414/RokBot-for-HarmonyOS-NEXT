@@ -1,11 +1,13 @@
+import { SubHeaderV2, SubHeaderV2Title } from '@kit.ArkUI';
 import { CustomPhraseItem, SuggestionSettings } from '@rokbot/core';
 import { RokAppStore } from '../../state/RokAppStore';
 import { RokRouteDestination, RokWorkspaceController } from '../../state/RokWorkspaceController';
 import { RokUiStateV2 } from '../../state/RokUiStateV2';
 import { RBL } from '../../theme/RokLocalize';
+import { RokHarmonyEffects } from '../../theme/RokHarmonyEffects';
 import { RokColor } from '../../theme/RokTheme';
-import { RokIcon } from '../../components/common/RokIcon';
 import { RokPageHeader } from '../../components/common/RokPageHeader';
+import { RokCircleIconButton } from '../../components/common/RokSurfaceKit';
 
 @Builder
 export function SuggestionSettingsRouteBuilder(): void {
@@ -216,10 +218,7 @@ export struct SuggestionSettingsSheet {
 
           // Personalization Section (iOS parity)
           Column({ space: 12 }) {
-            Text(RBL($r('app.string.personalization')))
-              .fontSize(13)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(RokColor.textSecondary)
+            SubHeaderV2({ title: new SubHeaderV2Title({ primaryTitle: RBL($r('app.string.personalization')) }) })
 
             Row() {
               Column({ space: 2 }) {
@@ -278,6 +277,7 @@ export struct SuggestionSettingsSheet {
               .fontColor(RokColor.danger)
               .backgroundColor(RokColor.dangerSoft)
               .borderRadius(12)
+              .clickEffect(RokHarmonyEffects.tactileLight())
               .onClick(() => {
                 this.promptClearHabits();
               })
@@ -297,10 +297,7 @@ export struct SuggestionSettingsSheet {
 
           // Custom Phrases CRUD + Reorder
           Column({ space: 10 }) {
-            Text(RBL($r('app.string.custom_phrases_synced_with_host')))
-              .fontSize(13)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(RokColor.textSecondary)
+            SubHeaderV2({ title: new SubHeaderV2Title({ primaryTitle: RBL($r('app.string.custom_phrases_synced_with_host')) }) })
 
             Row({ space: 8 }) {
               TextInput({
@@ -319,6 +316,7 @@ export struct SuggestionSettingsSheet {
                 .fontColor(RokColor.accentText)
                 .backgroundColor(RokColor.accent)
                 .borderRadius(10)
+                .clickEffect(RokHarmonyEffects.tactileLight())
                 .onClick(() => {
                   void this.submitPhrase();
                 })
@@ -338,25 +336,41 @@ export struct SuggestionSettingsSheet {
                     this.newPhraseText = ri.item.text;
                   })
 
-                Row() {
-                  RokIcon({ name: 'arrowUp', iconSize: 15, color: RokColor.textSecondary })
-                }
-                .padding(6)
-                .onClick(() => { void this.movePhrase(ri.index, -1); })
+                RokCircleIconButton({
+                  iconName: 'arrowUp',
+                  buttonSize: 30,
+                  iconSize: 14,
+                  iconColor: RokColor.textSecondary,
+                  bgColor: RokColor.inputBg,
+                  strokeColor: Color.Transparent,
+                  buttonEnabled: ri.index > 0,
+                  onTap: () => { void this.movePhrase(ri.index, -1); }
+                })
 
-                Row() {
-                  RokIcon({ name: 'arrowDown', iconSize: 15, color: RokColor.textSecondary })
-                }
-                .padding(6)
-                .onClick(() => { void this.movePhrase(ri.index, 1); })
+                RokCircleIconButton({
+                  iconName: 'arrowDown',
+                  buttonSize: 30,
+                  iconSize: 14,
+                  iconColor: RokColor.textSecondary,
+                  bgColor: RokColor.inputBg,
+                  strokeColor: Color.Transparent,
+                  buttonEnabled: ri.index < this.phrases.length - 1,
+                  onTap: () => { void this.movePhrase(ri.index, 1); }
+                })
 
-                Row() {
-                  RokIcon({ name: 'trash', iconSize: 15, color: RokColor.danger })
-                }
-                .padding(6)
-                .onClick(async () => {
-                  this.phrases = await this.store.requireCore().deleteCustomPhrase(ri.item.id);
-                  this.bumpSuggestionSettingsRev();
+                RokCircleIconButton({
+                  iconName: 'trash',
+                  buttonSize: 30,
+                  iconSize: 14,
+                  iconColor: RokColor.danger,
+                  bgColor: RokColor.dangerSoft,
+                  strokeColor: Color.Transparent,
+                  onTap: () => {
+                    void this.store.requireCore().deleteCustomPhrase(ri.item.id).then((next) => {
+                      this.phrases = next;
+                      this.bumpSuggestionSettingsRev();
+                    });
+                  }
                 })
               }
               .width('100%')

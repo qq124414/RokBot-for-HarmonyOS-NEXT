@@ -10,8 +10,8 @@ import { RokUiStateV2 } from '../../state/RokUiStateV2';
 import { formatBytes, RBL } from '../../theme/RokLocalize';
 import { RokHarmonyEffects } from '../../theme/RokHarmonyEffects';
 import { RokColor } from '../../theme/RokTheme';
-import { RokIcon } from '../../components/common/RokIcon';
 import { RokPageHeader } from '../../components/common/RokPageHeader';
+import { RokCircleIconButton, RokEmptyStateCard } from '../../components/common/RokSurfaceKit';
 
 @Builder
 export function UpdateRouteBuilder(): void {
@@ -34,8 +34,8 @@ export struct UpdateSheet {
   @Local manifest: HarmonyUpdateManifest = {
     available: false,
     schema: 'rokbot-harmony-update/v1',
-    versionName: '0.1.0',
-    versionCode: 10001,
+    versionName: '1.31.0',
+    versionCode: 1310002,
     bundleName: 'dev.rokbot.local',
     sizeBytes: 0,
     sha256: '',
@@ -118,7 +118,17 @@ export struct UpdateSheet {
 
   build() {
     Column() {
-      RokPageHeader({ title: RBL($r('app.string.software_update')), bottomPadding: 10, onBack: () => this.onClose() })
+      RokPageHeader({ title: RBL($r('app.string.software_update')), bottomPadding: 10, onBack: () => this.onClose() }) {
+        RokCircleIconButton({
+          iconName: 'refresh',
+          buttonSize: 36,
+          iconSize: 16,
+          loading: this.checking,
+          onTap: () => {
+            void this.checkNow();
+          }
+        })
+      }
 
       Scroll() {
         Column({ space: 14 }) {
@@ -136,57 +146,22 @@ export struct UpdateSheet {
             .borderRadius(18)
             .border({ width: 0.8, color: RokColor.cardBorder })
           } else if (this.checkError.length > 0) {
-            Column({ space: 10 }) {
-              RokIcon({ name: 'alert', iconSize: 32, color: RokColor.danger, weight: FontWeight.Medium })
-              Text(RBL($r('app.string.update_check_failed')))
-                .fontSize(16)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(RokColor.textPrimary)
-              Text(this.checkError)
-                .fontSize(13)
-                .fontColor(RokColor.textSecondary)
-                .textAlign(TextAlign.Center)
-              Button(RBL($r('app.string.retry_2')))
-                .height(40)
-                .padding({ left: 20, right: 20 })
-                .fontSize(14)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(RokColor.textPrimary)
-                .backgroundColor(RokColor.inputBg)
-                .borderRadius(20)
-                .margin({ top: 4 })
-                .onClick(() => { void this.checkNow(); })
-            }
-            .width('100%')
-            .padding({ top: 28, bottom: 28, left: 16, right: 16 })
-            .alignItems(HorizontalAlign.Center)
-            .backgroundColor(RokColor.cardBg)
-            .borderRadius(18)
-            .border({ width: 0.8, color: RokColor.cardBorder })
+            RokEmptyStateCard({
+              iconName: 'alert',
+              iconColor: RokColor.danger,
+              title: RBL($r('app.string.update_check_failed')),
+              subtitle: this.checkError,
+              actionLabel: RBL($r('app.string.retry_2')),
+              onAction: () => { void this.checkNow(); }
+            })
           } else if (!this.manifest.available) {
-            Column({ space: 10 }) {
-              RokIcon({ name: 'check', iconSize: 32, color: RokColor.success, weight: FontWeight.Bold })
-              Text(RBL($r('app.string.rokbot_1_3_0_is_up_to_date')))
-                .fontSize(16)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(RokColor.textPrimary)
-              Button(RBL($r('app.string.check_again')))
-                .height(40)
-                .padding({ left: 20, right: 20 })
-                .fontSize(14)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(RokColor.textPrimary)
-                .backgroundColor(RokColor.inputBg)
-                .borderRadius(20)
-                .margin({ top: 4 })
-                .onClick(() => { void this.checkNow(); })
-            }
-            .width('100%')
-            .padding({ top: 28, bottom: 28, left: 16, right: 16 })
-            .alignItems(HorizontalAlign.Center)
-            .backgroundColor(RokColor.cardBg)
-            .borderRadius(18)
-            .border({ width: 0.8, color: RokColor.cardBorder })
+            RokEmptyStateCard({
+              iconName: 'checkCircle',
+              iconColor: RokColor.success,
+              title: RBL($r('app.string.rokbot_1_3_0_is_up_to_date')),
+              actionLabel: RBL($r('app.string.check_again')),
+              onAction: () => { void this.checkNow(); }
+            })
           } else {
             Column({ space: 12 }) {
               Row() {

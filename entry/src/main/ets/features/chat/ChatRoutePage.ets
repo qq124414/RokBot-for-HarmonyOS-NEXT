@@ -8,7 +8,9 @@ import { AutomationsSheet } from '../automations/AutomationsSheet';
 import { CanvasStagePage } from '../canvas/CanvasStagePage';
 import { ComputersSheet } from '../computers/ComputersSheet';
 import { SkillManageSheet } from '../connectors/SkillManageSheet';
+import { BotContextSheet } from '../context/BotContextSheet';
 import { BotLibrarySheet } from '../library/BotLibrarySheet';
+import { PluginWorkbenchSheet } from '../plugins/PluginWorkbenchSheet';
 import { TranscriptPane } from './TranscriptPane';
 
 @Builder
@@ -87,6 +89,19 @@ export struct ChatRoutePage {
             this.store.bumpBotMeta();
           },
           onClose: () => { this.ws.secondaryKind = 'none'; }
+        })
+      } else if (this.ws.secondaryKind === 'context') {
+        BotContextSheet({
+          agentId: this.store.activeAgentId,
+          onClose: () => { this.ws.secondaryKind = 'none'; }
+        })
+      } else if (this.ws.secondaryKind === 'pluginWorkbench') {
+        PluginWorkbenchSheet({
+          pluginId: this.ws.activePluginId,
+          sessionId: this.ws.activePluginSessionId,
+          machineId: this.ws.activePluginMachineId,
+          isModalDrawer: false,
+          onClose: () => { this.ws.closePluginWorkbench(); }
         })
       }
     }

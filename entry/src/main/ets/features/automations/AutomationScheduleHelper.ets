@@ -355,3 +355,11 @@ export function estimateNextCronRunMs(cron: string, fromMs: number): number {
   }
   return 0;
 }
+
+/** When an enabled timed routine runs next (0: paused, webhook, or unknown). Shared by the routine list and the task drawer. */
+export function automationNextRunMs(item: AgentAutomationItem, nowMs: number): number {
+  if (!item.isEnabled || item.triggerType === 'webhook') {
+    return 0;
+  }
+  return item.nextRunAtMs > nowMs ? item.nextRunAtMs : estimateNextCronRunMs(item.schedule, nowMs);
+}

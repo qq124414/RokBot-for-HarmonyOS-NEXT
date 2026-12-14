@@ -1,3 +1,4 @@
+import { SubHeaderV2, SubHeaderV2Title } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { fileIo, picker } from '@kit.CoreFileKit';
 import { unifiedDataChannel } from '@kit.ArkData';
@@ -7,16 +8,21 @@ import { RokRouteDestination, RokWorkspaceController } from '../../state/RokWork
 import { RokUiStateV2 } from '../../state/RokUiStateV2';
 import { formatBytes, formatShortTime, RBL } from '../../theme/RokLocalize';
 import { RokColor } from '../../theme/RokTheme';
+import { RokHarmonyEffects } from '../../theme/RokHarmonyEffects';
 import { RokAttachmentPreviewSheet } from '../../components/common/RokAttachmentPreviewSheet';
 import { RokIcon } from '../../components/common/RokIcon';
 import { util } from '@kit.ArkTS';
 import { RokPageHeader } from '../../components/common/RokPageHeader';
+import { RokCircleIconButton, RokEmptyStateCard } from '../../components/common/RokSurfaceKit';
 import {
   inferStandardMimeType,
   isRichTextPreviewableName,
   openHarmonyNativePreviewOrShare,
   stagePreviewBufferToLocalFile
 } from '../chat/MessageItemView';
+import { detectOfficeDocumentKind, isOoxmlOfficeDocument } from '../../components/common/RokOfficeHtmlRenderer';
+import { loadOfficeHtmlPreviewFromLocalFile } from '../chat/OfficePreviewLoader';
+import { PublishedAppsSection } from './PublishedAppsSection';
 
 @Builder
 export function BotLibraryRouteBuilder(): void {
@@ -69,6 +75,8 @@ export struct BotLibrarySheet {
   private docSheetAppearedSeq: number = 0;
   private docSheetClosingSeqs: Array<number> = [];
   @Local docPdfLocalPath: string = '';
+  @Local docStagedLocalPath: string = '';
+  @Local docOfficePlainText: string = '';
   @Local activePreviewFile: LibraryFileItem | null = null;
   @Local docPreview: AttachmentTextPreview = {
     ok: false,
@@ -194,6 +202,8 @@ export struct BotLibrarySheet {
     if (isPdf) {
       this.activePreviewFile = item;
       this.docPdfLocalPath = '';
+      this.docStagedLocalPath = '';
+      this.docOfficePlainText = '';
       this.docPreview = {
         ok: false,
         kind: 'pdf',
@@ -212,6 +222,7 @@ export struct BotLibrarySheet {
           throw new Error(RBL($r('app.string.could_not_stage_pdf_file')));
         }
         this.docPdfLocalPath = localPath;
+        this.docStagedLocalPath = localPath;
         this.docPreview = {
           ok: true,
           kind: 'pdf',
@@ -238,9 +249,83 @@ export struct BotLibrarySheet {
       }
       return;
     }
+    if (detectOfficeDocumentKind(item.name, item.mimeType).length > 0 &&
+      isOoxmlOfficeDocument(item.name, item.mimeType)) {
+      const resolvedMime = inferStandardMimeType(item.name, item.mimeType);
+      this.activePreviewFile = item;
+      this.docPdfLocalPath = '';
+      this.docStagedLocalPath = '';
+      this.docOfficePlainText = '';
+      this.docPreview = {
+        ok: false,
+        kind: 'office',
+        title: item.name,
+        mimeType: resolvedMime,
+        text: '',
+        sizeBytes: item.sizeBytes,
+        truncated: false,
+        error: ''
+      };
+      this.docSheetLoading = true;
+      this.requestOpenLibraryDocSheet();
+      try {
+        const localPath = await this.store.requireCore().downloadLibraryFileToTemp(this.agentId, item.path, item.name);
+        if (localPath.length === 0) {
+          throw new Error(RBL($r('app.string.could_not_read_file')));
+        }
+        this.docStagedLocalPath = localPath;
+        const ctx = this.getUiContext();
+        const parsed = await loadOfficeHtmlPreviewFromLocalFile(ctx, localPath, item.name, resolvedMime);
+        if (parsed.ok && parsed.html.length > 0) {
+          this.docOfficePlainText = parsed.plainText;
+          this.docPreview = {
+            ok: true,
+            kind: 'office',
+            title: item.name,
+            mimeType: resolvedMime,
+            text: parsed.html,
+            sizeBytes: item.sizeBytes > 0 ? item.sizeBytes : parsed.sizeBytes,
+            truncated: false,
+            error: ''
+          };
+          return;
+        }
+        if (!parsed.isZipContainer) {
+          this.docSheetOpen = false;
+          await openHarmonyNativePreviewOrShare(ctx, localPath, item.name, resolvedMime);
+          return;
+        }
+        this.docPreview = {
+          ok: false,
+          kind: 'office',
+          title: item.name,
+          mimeType: resolvedMime,
+          text: '',
+          sizeBytes: item.sizeBytes > 0 ? item.sizeBytes : parsed.sizeBytes,
+          truncated: false,
+          error: parsed.error
+        };
+      } catch (err) {
+        this.docPreview = {
+          ok: false,
+          kind: 'office',
+          title: item.name,
+          mimeType: resolvedMime,
+          text: '',
+          sizeBytes: item.sizeBytes,
+          truncated: false,
+          error: (err as Error).message || RBL($r('app.string.could_not_read_file'))
+        };
+      } finally {
+        this.docSheetLoading = false;
+      }
+      return;
+    }
     if (isRichTextPreviewableName(item.name, item.mimeType)) {
       this.activePreviewFile = item;
       this.docPdfLocalPath = '';
+      this.docStagedLocalPath = '';
+      this.docOfficePlainText = '';
       this.docSheetLoading = true;
       this.requestOpenLibraryDocSheet();
       const att: TranscriptAttachment = {
@@ -278,12 +363,20 @@ export struct BotLibrarySheet {
       preview: this.docPreview,
       loading: this.docSheetLoading,
       pdfLocalPath: this.docPdfLocalPath,
+      copyableText: this.docOfficePlainText,
       onOpenSystemPreview: () => {
         if (this.activePreviewFile !== null) {
           const target = this.activePreviewFile;
-          const inlineText = (this.docPreview.ok && !this.docPreview.truncated) ? this.docPreview.text : '';
-          if (this.docPreview.kind !== 'html') {
+          const isBinaryDoc = this.docPreview.kind === 'office' || this.docPreview.kind === 'pdf';
+          const inlineText = (!isBinaryDoc && this.docPreview.ok && !this.docPreview.truncated) ? this.docPreview.text : '';
+          if (this.docPreview.kind !== 'html' && this.docPreview.kind !== 'office') {
             this.docSheetOpen = false;
+          }
+          if (this.docStagedLocalPath.length > 0) {
+            const ctx = this.getUiContext();
+            const mime = inferStandardMimeType(target.name, target.mimeType);
+            void openHarmonyNativePreviewOrShare(ctx, this.docStagedLocalPath, target.name, mime);
+            return;
           }
           void this.openLibrarySystemPreview(target, inlineText);
         }
@@ -354,20 +447,25 @@ export struct BotLibrarySheet {
 
   build() {
     Column({ space: 12 }) {
-      // Header
-      RokPageHeader({ title: RBL($r('app.string.library')), onBack: () => this.onClose() }) {
-        Row({ space: 5 }) {
-          RokIcon({ name: 'upload', iconSize: 15, color: RokColor.accentText })
-          Text(this.uploading ? RBL($r('app.string.uploading')) : RBL($r('app.string.upload')))
-            .fontSize(13)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(RokColor.accentText)
+      // Header with Bot Avatar
+      RokPageHeader({
+        title: RBL($r('app.string.library')),
+        onBack: () => this.onClose()
+      }) {
+        Button({ type: ButtonType.Capsule, stateEffect: true }) {
+          Row({ space: 5 }) {
+            RokIcon({ name: 'upload', iconSize: 15, color: RokColor.accentText })
+            Text(this.uploading ? RBL($r('app.string.uploading')) : RBL($r('app.string.upload')))
+              .fontSize(13)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(RokColor.accentText)
+          }
+          .padding({ left: 14, right: 14 })
         }
         .height(36)
-        .padding({ left: 14, right: 14 })
-        .alignItems(VerticalAlign.Center)
         .backgroundColor(RokColor.accent)
-        .borderRadius(18)
+        .enabled(!this.uploading)
+        .clickEffect(RokHarmonyEffects.tactileLight())
         .onClick(() => {
           void this.pickAndUpload();
         })
@@ -392,19 +490,15 @@ export struct BotLibrarySheet {
           Column({ space: 16 }) {
             // Section 1: Bot Canvases ("页面" before files, matching iOS RBLibrary)
             Column({ space: 8 }) {
-              Text(RBL($r('app.string.pages_canvases')))
-                .fontSize(13)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(RokColor.textSecondary)
+              SubHeaderV2({ title: new SubHeaderV2Title({ primaryTitle: RBL($r('app.string.pages_canvases')) }) })
 
               if (this.canvases.length === 0) {
-                Text(RBL($r('app.string.canvases_this_bot_makes_show_up_here')))
-                  .fontSize(13)
-                  .fontColor(RokColor.textTertiary)
-                  .padding(14)
-                  .width('100%')
-                  .backgroundColor(RokColor.cardBg)
-                  .borderRadius(14)
+                RokEmptyStateCard({
+                  iconName: 'layers',
+                  iconColor: RokColor.textTertiary,
+                  title: RBL($r('app.string.pages_canvases')),
+                  subtitle: RBL($r('app.string.canvases_this_bot_makes_show_up_here'))
+                })
               } else {
                 Repeat<CanvasSummaryItem>(this.canvases)
                   .each((ri: RepeatItem<CanvasSummaryItem>) => {
@@ -431,6 +525,7 @@ export struct BotLibrarySheet {
                     .backgroundColor(RokColor.cardBg)
                     .borderRadius(16)
                     .border({ width: 1, color: RokColor.cardBorder })
+                    .clickEffect(RokHarmonyEffects.tactileLight())
                     .onClick(() => this.onOpenCanvas(ri.item.id))
                   })
                   .key((cv: CanvasSummaryItem) => cv.id + '_' + cv.title + '_' + cv.visibility + '_' + String(cv.updatedAtMs))
@@ -441,19 +536,14 @@ export struct BotLibrarySheet {
 
             // Section 2: Reference Files
             Column({ space: 8 }) {
-              Text(RBL($r('app.string.reference_files_drop_supported')))
-                .fontSize(13)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(RokColor.textSecondary)
+              SubHeaderV2({ title: new SubHeaderV2Title({ primaryTitle: RBL($r('app.string.reference_files_drop_supported')) }) })
 
               if (this.files.length === 0) {
-                Text(RBL($r('app.string.no_reference_files_yet')))
-                  .fontSize(13)
-                  .fontColor(RokColor.textTertiary)
-                  .padding(14)
-                  .width('100%')
-                  .backgroundColor(RokColor.cardBg)
-                  .borderRadius(14)
+                RokEmptyStateCard({
+                  iconName: 'folder',
+                  iconColor: RokColor.textTertiary,
+                  title: RBL($r('app.string.no_reference_files_yet'))
+                })
               } else {
                 Repeat<LibraryFileItem>(this.files)
                   .each((ri: RepeatItem<LibraryFileItem>) => {
@@ -472,24 +562,33 @@ export struct BotLibrarySheet {
                       }
                       .alignItems(HorizontalAlign.Start)
                       .layoutWeight(1)
+                      .clickEffect(RokHarmonyEffects.tactileLight())
                       .onClick(() => {
                         void this.previewLibraryFile(ri.item);
                       })
 
-                      Row() {
-                        RokIcon({ name: 'download', iconSize: 16, color: RokColor.textSecondary })
-                      }
-                      .padding(6)
-                      .onClick(() => {
-                        void this.saveFileToDevice(ri.item);
+                      RokCircleIconButton({
+                        iconName: 'download',
+                        buttonSize: 32,
+                        iconSize: 15,
+                        iconColor: RokColor.textSecondary,
+                        bgColor: RokColor.inputBg,
+                        strokeColor: Color.Transparent,
+                        onTap: () => {
+                          void this.saveFileToDevice(ri.item);
+                        }
                       })
 
-                      Row() {
-                        RokIcon({ name: 'trash', iconSize: 16, color: RokColor.danger })
-                      }
-                      .padding(6)
-                      .onClick(() => {
-                        this.promptDeleteFile(ri.item);
+                      RokCircleIconButton({
+                        iconName: 'trash',
+                        buttonSize: 32,
+                        iconSize: 15,
+                        iconColor: RokColor.danger,
+                        bgColor: RokColor.dangerSoft,
+                        strokeColor: Color.Transparent,
+                        onTap: () => {
+                          this.promptDeleteFile(ri.item);
+                        }
                       })
                     }
                     .width('100%')
@@ -503,6 +602,8 @@ export struct BotLibrarySheet {
             }
             .alignItems(HorizontalAlign.Start)
             .width('100%')
+
+            PublishedAppsSection({ agentId: this.agentId })
           }
           .width('100%')
           .padding({ left: 16, right: 16, bottom: Math.max(28, this.avoidBottomVp + 16) })

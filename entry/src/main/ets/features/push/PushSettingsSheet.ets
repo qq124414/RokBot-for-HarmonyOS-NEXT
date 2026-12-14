@@ -1,3 +1,4 @@
+import { SubHeaderV2, SubHeaderV2Title } from '@kit.ArkUI';
 import { BotNotificationRule, PushConfigData } from '@rokbot/core';
 import { RokAppStore } from '../../state/RokAppStore';
 import { RokRouteDestination, RokWorkspaceController } from '../../state/RokWorkspaceController';
@@ -5,6 +6,7 @@ import { RokUiStateV2 } from '../../state/RokUiStateV2';
 import { RBL } from '../../theme/RokLocalize';
 import { RokHarmonyEffects } from '../../theme/RokHarmonyEffects';
 import { RokColor } from '../../theme/RokTheme';
+import { RokBotListRow } from '../../components/common/RokBotComponents';
 import { RokChoiceOption, RokChoiceSheet } from '../../components/common/RokChoiceSheet';
 import { RokIcon } from '../../components/common/RokIcon';
 import { RokPageHeader } from '../../components/common/RokPageHeader';
@@ -257,39 +259,45 @@ export struct PushSettingsSheet {
           .border({ width: 1, color: RokColor.cardBorder })
 
           if (this.rules.length > 0) {
-            Column({ space: 10 }) {
-              Text(RBL($r('app.string.per_bot_notification_rules')))
-                .fontSize(13)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(RokColor.textSecondary)
+            Column({ space: 6 }) {
+              SubHeaderV2({ title: new SubHeaderV2Title({ primaryTitle: RBL($r('app.string.per_bot_notification_rules')) }) })
 
-              Repeat<BotNotificationRule>(this.rules)
-                .each((ri: RepeatItem<BotNotificationRule>) => {
-                Row() {
-                  Text(ri.item.agentName)
-                    .fontSize(14)
-                    .fontColor(RokColor.textPrimary)
-                    .layoutWeight(1)
-                  Text(RBL($r('app.string.mute')))
-                    .fontSize(12)
-                    .fontColor(RokColor.textSecondary)
-                    .margin({ right: 6 })
-                  Toggle({ type: ToggleType.Switch, isOn: ri.item.muted })
-                    .selectedColor(RokColor.accent)
-                    .onChange((isOn: boolean) => {
-                      this.setRuleMuted(ri.index, isOn);
-                    })
-                }
-                .width('100%')
-              })
-                .key((rule: BotNotificationRule) => rule.agentId + '_' + (rule.muted ? '1' : '0'))
+              Column() {
+                Repeat<BotNotificationRule>(this.rules)
+                  .each((ri: RepeatItem<BotNotificationRule>) => {
+                    RokBotListRow({
+                      agentId: ri.item.agentId,
+                      name: ri.item.agentName,
+                      avatarSize: 34,
+                      showChevron: false,
+                      clickable: false,
+                      showDivider: ri.index < this.rules.length - 1
+                    }) {
+                      Row({ space: 6 }) {
+                        Text(RBL($r('app.string.mute')))
+                          .fontSize(12)
+                          .fontColor(RokColor.textSecondary)
+                        Toggle({ type: ToggleType.Switch, isOn: ri.item.muted })
+                          .selectedColor(RokColor.accent)
+                          .onChange((isOn: boolean) => {
+                            RokHarmonyEffects.hapticTap();
+                            this.setRuleMuted(ri.index, isOn);
+                          })
+                      }
+                      .alignItems(VerticalAlign.Center)
+                    }
+                  })
+                  .key((rule: BotNotificationRule) => rule.agentId + '_' + (rule.muted ? '1' : '0'))
+              }
+              .width('100%')
+              .backgroundColor(RokColor.cardBg)
+              .borderRadius(18)
+              .border({ width: 0.8, color: RokColor.cardBorder })
+              .clip(true)
             }
             .alignItems(HorizontalAlign.Start)
             .width('100%')
-            .padding(16)
-            .backgroundColor(RokColor.cardBg)
-            .borderRadius(18)
-            .border({ width: 1, color: RokColor.cardBorder })
+            .transition(RokHarmonyEffects.inlineCardTransition())
           }
         }
         .width('100%')

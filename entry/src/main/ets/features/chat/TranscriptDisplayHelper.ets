@@ -278,6 +278,23 @@ export function resolveHeaderMoodDotColor(
   return null;
 }
 
+export function resolveLiveThinkingToolSteps(
+  agent: RokAgentSummary | null,
+  nextBot: RokAgentSummary | null,
+  getToolSteps: (agentId: string) => Array<string>
+): Array<string> {
+  if (agent === null) {
+    return [];
+  }
+  if (nextBot !== null) {
+    const speakerSteps = getToolSteps(nextBot.id);
+    if (speakerSteps.length > 0) {
+      return speakerSteps;
+    }
+  }
+  return getToolSteps(agent.id);
+}
+
 export function resolveBackgroundTaskHeadline(agent: RokAgentSummary | null): string {
   if (agent === null) {
     return RBL($r('app.string.background_task_running'));

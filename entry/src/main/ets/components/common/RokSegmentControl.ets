@@ -16,6 +16,8 @@ export interface RokSegmentItem {
 export struct RokSegmentControl {
   @Param items: Array<RokSegmentItem> = [];
   @Param selectedId: string = '';
+  // Use the shared floating-glass surface tokens (same as search pill / floating buttons).
+  @Param glass: boolean = false;
   @Event onChange: (id: string) => void = () => {};
 
 
@@ -48,7 +50,7 @@ export struct RokSegmentControl {
         itemFontColor: ColorMetrics.resourceColor(RokColor.textSecondary),
         itemSelectedFontColor: ColorMetrics.resourceColor(RokColor.textPrimary),
         itemSelectedBackgroundColor: ColorMetrics.resourceColor(RokColor.bgElevated),
-        buttonBackgroundColor: ColorMetrics.resourceColor(RokColor.inputBg),
+        buttonBackgroundColor: ColorMetrics.resourceColor(this.glass ? RokColor.glassFloating : RokColor.inputBg),
         buttonMinHeight: LengthMetrics.vp(38),
         buttonBorderRadius: LengthMetrics.vp(13),
         onItemClicked: (idx: number) => {

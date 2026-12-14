@@ -1,11 +1,14 @@
 import { RBL } from '../../theme/RokLocalize';
+import { RokHarmonyEffects } from '../../theme/RokHarmonyEffects';
 import { RokColor } from '../../theme/RokTheme';
+import { RokBotAvatar } from './RokBotComponents';
 
 export interface RokChoiceOption {
   id: string;
   title: string;
   subtitle: string;
   badgeText?: string;
+  agentId?: string;
 }
 
 @ComponentV2({ freezeWhenInactive: true })
@@ -110,7 +113,16 @@ export struct RokChoiceSheet {
         Repeat<RokChoiceOption>(this.filteredOptions)
           .each((ri: RepeatItem<RokChoiceOption>) => {
             ListItem() {
-              Row() {
+              Row({ space: 12 }) {
+                if (ri.item.agentId && ri.item.agentId.length > 0) {
+                  RokBotAvatar({
+                    agentId: ri.item.agentId,
+                    fallbackName: ri.item.title,
+                    avatarSize: 34,
+                    animate: false,
+                    hideStatusBadge: true
+                  })
+                }
                 Column() {
                   Row({ space: 8 }) {
                     Text(ri.item.title)
@@ -160,6 +172,7 @@ export struct RokChoiceSheet {
                 width: 1,
                 color: this.isSelected(ri.item.id) ? RokColor.accent : RokColor.cardBorder
               })
+              .clickEffect(RokHarmonyEffects.tactileLight())
               .onClick(() => this.toggleItem(ri.item.id))
             }
           })

@@ -1,3 +1,4 @@
+import { SubHeaderV2, SubHeaderV2Title } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { pasteboard } from '@kit.BasicServicesKit';
 import {
@@ -6,6 +7,7 @@ import {
   ModelConfigState,
   ModelProfileItem,
   ModelProviderItem,
+  ModelReloadStatus,
   RokAgentSummary,
   ScenarioRoutesConfig
 } from '@rokbot/core';
@@ -15,6 +17,7 @@ import { RokUiStateV2 } from '../../state/RokUiStateV2';
 import { RBL } from '../../theme/RokLocalize';
 import { RokHarmonyEffects } from '../../theme/RokHarmonyEffects';
 import { RokColor } from '../../theme/RokTheme';
+import { RokBotListRow } from '../../components/common/RokBotComponents';
 import { RokChoiceOption, RokChoiceSheet } from '../../components/common/RokChoiceSheet';
 import { RokIcon } from '../../components/common/RokIcon';
 import { RokSegmentControl, RokSegmentItem } from '../../components/common/RokSegmentControl';
@@ -62,6 +65,15 @@ export struct ModelConfigSheet {
   @Local tab: string = 'routes'; // 'routes' | 'providers' | 'profiles'
   @Local loading: boolean = true;
   @Local saving: boolean = false;
+  @Local forcingReload: boolean = false;
+  @Local pendingForceAfterPassword: boolean = false;
+  @Local reloadState: ModelReloadStatus = {
+    status: '',
+    runningTurns: 0,
+    forceable: false,
+    forceRequestedAt: '',
+    revision: ''
+  };
   @Local testingProfileId: string = '';
   @Local statusMessage: string = '';
   @Local isError: boolean = false;
@@ -82,7 +94,8 @@ export struct ModelConfigSheet {
       memory: '',
       autoReview: '',
       subagent: '',
-      automation: ''
+      automation: '',
+      proactive: ''
     },
     botRoutes: [],
     rawAdaptiveRoutingJson: ''
@@ -136,7 +149,8 @@ export struct ModelConfigSheet {
       { key: 'memoryExtraction', title: RBL($r('app.string.memory_extraction')), subtitle: RBL($r('app.string.long_term_memory')) },
       { key: 'autoReview', title: RBL($r('app.string.auto_review_2')), subtitle: RBL($r('app.string.risk_classification')) },
       { key: 'subagent', title: RBL($r('app.string.subagent')), subtitle: RBL($r('app.string.delegated_subagents')) },
-      { key: 'automation', title: RBL($r('app.string.automations')), subtitle: RBL($r('app.string.scheduled_automations')) }
+      { key: 'automation', title: RBL($r('app.string.automations')), subtitle: RBL($r('app.string.scheduled_automations')) },
+      { key: 'proactive', title: RBL($r('app.string.b1_proactive_interactions')), subtitle: RBL($r('app.string.b1_proactive_enable_global_desc')) }
     ];
   }
 
@@ -149,7 +163,13 @@ export struct ModelConfigSheet {
     }
     this.loading = true;
     try {
-      this.config = await this.store.requireCore().getModelConfig();
+      const loaded = await this.store.requireCore().getModelConfig();
+      this.config = loaded;
+      if (loaded.reload !== undefined) {
+        this.reloadState = loaded.reload;
+      } else if (this.store.hostStatus.reload !== undefined) {
+        this.reloadState = this.store.hostStatus.reload;
+      }
     } catch {
       this.isError = true;
       this.statusMessage = !this.store.canConfigureModels()
@@ -235,11 +255,19 @@ export struct ModelConfigSheet {
     if (key === 'autoReview') return sr.autoReview;
     if (key === 'subagent') return sr.subagent;
     if (key === 'automation') return sr.automation;
+    if (key === 'proactive') return sr.proactive;
     return '';
+  }
+
+  private isMemberScope(): boolean {
+    return this.config.scope === 'member' || this.store.isMemberModelScope();
   }
 
   private commitConfig(next: ModelConfigState): void {
     this.config = {
+      scope: this.config.scope,
+      hostDefaultPrimaryProfileId: this.config.hostDefaultPrimaryProfileId,
+      reload: this.config.reload,
       providers: next.providers,
       profiles: next.profiles,
       defaultPrimaryProfileId: next.defaultPrimaryProfileId,
@@ -250,7 +278,8 @@ export struct ModelConfigSheet {
         memory: next.scenarioRoutes.memory,
         autoReview: next.scenarioRoutes.autoReview,
         subagent: next.scenarioRoutes.subagent,
-        automation: next.scenarioRoutes.automation
+        automation: next.scenarioRoutes.automation,
+        proactive: next.scenarioRoutes.proactive
       },
       botRoutes: next.botRoutes,
       rawAdaptiveRoutingJson: next.rawAdaptiveRoutingJson
@@ -266,7 +295,8 @@ export struct ModelConfigSheet {
       memory: key === 'memoryExtraction' ? profileId : sr.memory,
       autoReview: key === 'autoReview' ? profileId : sr.autoReview,
       subagent: key === 'subagent' ? profileId : sr.subagent,
-      automation: key === 'automation' ? profileId : sr.automation
+      automation: key === 'automation' ? profileId : sr.automation,
+      proactive: key === 'proactive' ? profileId : sr.proactive
     };
     this.commitConfig({
       providers: this.config.providers,
@@ -507,8 +537,62 @@ export struct ModelConfigSheet {
       this.statusMessage = res.error || RBL($r('app.string.failed_to_save_model_configuration'));
       return;
     }
+    if (res.reload !== undefined) {
+      this.reloadState = res.reload;
+    }
     this.isError = false;
     this.statusMessage = RBL($r('app.string.models_and_scenario_routes_saved'));
+    this.onSaved();
+  }
+
+  private promptForceReload(): void {
+    if (this.forcingReload || !this.store.canConfigureModels()) {
+      return;
+    }
+    this.getUIContext().showAlertDialog({
+      title: RBL($r('app.string.b3_reload_force_confirm_title')),
+      message: RBL($r('app.string.b3_reload_force_confirm_msg')),
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      primaryButton: {
+        value: RBL($r('app.string.cancel')),
+        fontColor: RokColor.textSecondary,
+        action: () => {}
+      },
+      secondaryButton: {
+        value: RBL($r('app.string.b3_reload_force_btn')),
+        fontColor: RokColor.warning,
+        action: () => {
+          void this.executeForceReload();
+        }
+      }
+    });
+  }
+
+  private async executeForceReload(): Promise<void> {
+    if (this.forcingReload) {
+      return;
+    }
+    this.forcingReload = true;
+    this.pendingForceAfterPassword = false;
+    const res = await this.store.requireCore().forceReloadModelConfig(this.ephemeralAdminPassword);
+    this.forcingReload = false;
+    if (res.requiresAdminPassword) {
+      this.pendingForceAfterPassword = true;
+      this.adminPasswordModalOpen = true;
+      return;
+    }
+    if (!res.ok) {
+      this.isError = true;
+      this.statusMessage = res.error || RBL($r('app.string.failed_to_save_model_configuration'));
+      return;
+    }
+    if (res.reload !== undefined) {
+      this.reloadState = res.reload;
+    }
+    this.isError = false;
+    this.statusMessage = RBL($r('app.string.b3_reload_force_requested_toast'));
+    RokHarmonyEffects.showSnackBar(this.getUIContext(), RBL($r('app.string.b3_reload_force_requested_toast')));
     this.onSaved();
   }
 
@@ -533,7 +617,13 @@ export struct ModelConfigSheet {
   build() {
     Column() {
       // Header
-      RokPageHeader({ title: RBL($r('app.string.model_configuration')), bottomPadding: 10, onBack: () => this.onClose() }) {
+      RokPageHeader({
+        title: this.isMemberScope()
+          ? RBL($r('app.string.mt_member_model_scope_title'))
+          : RBL($r('app.string.model_configuration')),
+        bottomPadding: 10,
+        onBack: () => this.onClose()
+      }) {
         if (this.store.canConfigureModels()) {
           Button(this.saving ? RBL($r('app.string.saving')) : RBL($r('app.string.save_2')))
             .height(36)
@@ -549,75 +639,151 @@ export struct ModelConfigSheet {
         }
       }
 
-      Row() {
-        RokSegmentControl({
-          items: this.tabs(),
-          selectedId: this.tab,
-          onChange: (next: string) => {
-            this.tab = next;
-          }
-        })
+      if (!this.isMemberScope()) {
+        Row() {
+          RokSegmentControl({
+            items: this.tabs(),
+            selectedId: this.tab,
+            onChange: (next: string) => {
+              this.tab = next;
+            }
+          })
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16, bottom: 10 })
+      } else {
+        Column() {
+          Text(RBL($r('app.string.mt_member_model_scope_hint')))
+            .width('100%')
+            .fontSize(12)
+            .lineHeight(17)
+            .fontColor(RokColor.textSecondary)
+            .padding(11)
+            .backgroundColor(RokColor.blueTint)
+            .borderRadius(12)
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16, bottom: 10 })
+        .transition(RokHarmonyEffects.inlineCardTransition())
       }
-      .width('100%')
-      .padding({ left: 20, right: 20, bottom: 10 })
 
       if (this.statusMessage.length > 0) {
-        Text(this.statusMessage)
-          .width('90%')
-          .fontSize(12)
-          .fontColor(this.isError ? RokColor.danger : RokColor.success)
-          .padding(10)
-          .margin({ bottom: 8 })
-          .backgroundColor(this.isError ? RokColor.dangerSoft : RokColor.successSoft)
-          .borderRadius(12)
+        Column() {
+          Text(this.statusMessage)
+            .width('100%')
+            .fontSize(12)
+            .fontColor(this.isError ? RokColor.danger : RokColor.success)
+            .padding(10)
+            .backgroundColor(this.isError ? RokColor.dangerSoft : RokColor.successSoft)
+            .borderRadius(12)
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16, bottom: 8 })
+        .transition(RokHarmonyEffects.inlineCardTransition())
+      }
+
+      if (this.store.isHostModelAdmin() && this.reloadState.status === 'waiting') {
+        Column() {
+          Column({ space: 8 }) {
+            Row({ space: 8 }) {
+              RokIcon({ name: 'bolt', iconSize: 16, color: RokColor.warning, pulse: true })
+              Text(RBL($r('app.string.b3_reload_waiting_title')))
+                .fontSize(13.5)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(RokColor.textPrimary)
+                .layoutWeight(1)
+            }
+            Text(RBL($r('app.string.b3_reload_waiting_desc_fmt'), String(Math.max(1, this.reloadState.runningTurns))))
+              .fontSize(12)
+              .lineHeight(17)
+              .fontColor(RokColor.textSecondary)
+              .width('100%')
+
+            if (this.reloadState.forceable || this.reloadState.forceRequestedAt.length === 0) {
+              Button(
+                this.forcingReload || this.reloadState.forceRequestedAt.length > 0
+                  ? RBL($r('app.string.b3_reload_forcing_btn'))
+                  : RBL($r('app.string.b3_reload_force_btn'))
+              )
+                .width('100%')
+                .height(36)
+                .fontSize(13)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(RokColor.accentText)
+                .backgroundColor(RokColor.warning)
+                .borderRadius(18)
+                .enabled(!this.forcingReload && this.reloadState.forceRequestedAt.length === 0)
+                .clickEffect(RokHarmonyEffects.tactileLight())
+                .onClick(() => {
+                  this.promptForceReload();
+                })
+            }
+          }
+          .width('100%')
+          .padding(12)
+          .backgroundColor(RokColor.warningSoft)
+          .borderRadius(14)
+          .border({ width: 0.8, color: RokColor.warning })
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16, bottom: 8 })
+        .transition(RokHarmonyEffects.inlineCardTransition())
       }
 
       if (this.adminPasswordModalOpen) {
-        Column({ space: 10 }) {
-          Text(RBL($r('app.string.admin_password_required_memory_only')))
-            .fontSize(14)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(RokColor.textPrimary)
-          TextInput({
-            placeholder: RBL($r('app.string.enter_host_admin_password')),
-            text: this.ephemeralAdminPassword
-          })
-            .type(InputType.Password)
-            .height(42)
-            .backgroundColor(RokColor.inputBg)
-            .borderRadius(10)
-            .onChange((val: string) => {
-              this.ephemeralAdminPassword = val;
+        Column() {
+          Column({ space: 10 }) {
+            Text(RBL($r('app.string.admin_password_required_memory_only')))
+              .fontSize(14)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(RokColor.textPrimary)
+            TextInput({
+              placeholder: RBL($r('app.string.enter_host_admin_password')),
+              text: this.ephemeralAdminPassword
             })
-          Row({ space: 10 }) {
-            Button(RBL($r('app.string.cancel')))
-              .layoutWeight(1)
-              .height(36)
-              .fontColor(RokColor.textSecondary)
-              .backgroundColor(RokColor.accentSoft)
+              .type(InputType.Password)
+              .height(42)
+              .backgroundColor(RokColor.inputBg)
               .borderRadius(10)
-              .onClick(() => {
-                this.adminPasswordModalOpen = false;
+              .onChange((val: string) => {
+                this.ephemeralAdminPassword = val;
               })
-            Button(RBL($r('app.string.confirm')))
-              .layoutWeight(1)
-              .height(36)
-              .fontColor(RokColor.accentText)
-              .backgroundColor(RokColor.accent)
-              .borderRadius(10)
-              .onClick(() => {
-                this.adminPasswordModalOpen = false;
-                void this.saveAllToHost();
-              })
+            Row({ space: 10 }) {
+              Button(RBL($r('app.string.cancel')))
+                .layoutWeight(1)
+                .height(36)
+                .fontColor(RokColor.textSecondary)
+                .backgroundColor(RokColor.accentSoft)
+                .borderRadius(10)
+                .onClick(() => {
+                  this.adminPasswordModalOpen = false;
+                })
+              Button(RBL($r('app.string.confirm')))
+                .layoutWeight(1)
+                .height(36)
+                .fontColor(RokColor.accentText)
+                .backgroundColor(RokColor.accent)
+                .borderRadius(10)
+                .onClick(() => {
+                  this.adminPasswordModalOpen = false;
+                  if (this.pendingForceAfterPassword) {
+                    void this.executeForceReload();
+                  } else {
+                    void this.saveAllToHost();
+                  }
+                })
+            }
+            .width('100%')
           }
           .width('100%')
+          .padding(14)
+          .backgroundColor(RokColor.cardBg)
+          .borderRadius(16)
+          .border({ width: 1, color: RokColor.warning })
         }
-        .width('90%')
-        .padding(14)
-        .margin({ bottom: 10 })
-        .backgroundColor(RokColor.cardBg)
-        .borderRadius(16)
-        .border({ width: 1, color: RokColor.warning })
+        .width('100%')
+        .padding({ left: 16, right: 16, bottom: 10 })
+        .transition(RokHarmonyEffects.inlineCardTransition())
       }
 
       if (this.loading) {
@@ -630,10 +796,12 @@ export struct ModelConfigSheet {
       } else {
         Scroll() {
           Column({ space: 14 }) {
-            if (this.tab === 'routes') {
+            if (this.tab === 'routes' || this.isMemberScope()) {
               // Default Route Card
               Column({ space: 10 }) {
-                Text(RBL($r('app.string.default_global_route')))
+                Text(this.isMemberScope()
+                  ? RBL($r('app.string.mt_account_default_model'))
+                  : RBL($r('app.string.default_global_route')))
                   .fontSize(14)
                   .fontWeight(FontWeight.Bold)
                   .fontColor(RokColor.textPrimary)
@@ -655,7 +823,7 @@ export struct ModelConfigSheet {
                 .onClick(() => {
                   this.openSingleChoice(
                     RBL($r('app.string.select_primary_profile')),
-                    this.buildProfileOptions(false),
+                    this.buildProfileOptions(this.isMemberScope()),
                     this.config.defaultPrimaryProfileId,
                     (picked: string) => {
                       this.commitConfig({
@@ -671,36 +839,38 @@ export struct ModelConfigSheet {
                   );
                 })
 
-                Row() {
-                  Text(RBL($r('app.string.fallback_chain_max_8')))
-                    .fontSize(14)
-                    .fontColor(RokColor.textSecondary)
-                    .layoutWeight(1)
-                  Text(String(this.config.defaultFallbackProfileIds.length) + RBL($r('app.string.selected_2')))
-                    .fontSize(13)
-                    .fontColor(RokColor.textPrimary)
-                  RokIcon({ name: 'chevronRight', iconSize: 15, color: RokColor.textTertiary })
+                if (!this.isMemberScope()) {
+                  Row() {
+                    Text(RBL($r('app.string.fallback_chain_max_8')))
+                      .fontSize(14)
+                      .fontColor(RokColor.textSecondary)
+                      .layoutWeight(1)
+                    Text(String(this.config.defaultFallbackProfileIds.length) + RBL($r('app.string.selected_2')))
+                      .fontSize(13)
+                      .fontColor(RokColor.textPrimary)
+                    RokIcon({ name: 'chevronRight', iconSize: 15, color: RokColor.textTertiary })
+                  }
+                  .width('100%')
+                  .padding({ top: 8, bottom: 8 })
+                  .onClick(() => {
+                    this.openMultiChoice(
+                      RBL($r('app.string.select_fallback_profiles')),
+                      this.buildProfileOptions(false),
+                      this.config.defaultFallbackProfileIds,
+                      (vals: Array<string>) => {
+                        this.commitConfig({
+                          providers: this.config.providers,
+                          profiles: this.config.profiles,
+                          defaultPrimaryProfileId: this.config.defaultPrimaryProfileId,
+                          defaultFallbackProfileIds: vals,
+                          scenarioRoutes: this.config.scenarioRoutes,
+                          botRoutes: this.config.botRoutes,
+                          rawAdaptiveRoutingJson: this.config.rawAdaptiveRoutingJson
+                        });
+                      }
+                    );
+                  })
                 }
-                .width('100%')
-                .padding({ top: 8, bottom: 8 })
-                .onClick(() => {
-                  this.openMultiChoice(
-                    RBL($r('app.string.select_fallback_profiles')),
-                    this.buildProfileOptions(false),
-                    this.config.defaultFallbackProfileIds,
-                    (vals: Array<string>) => {
-                      this.commitConfig({
-                        providers: this.config.providers,
-                        profiles: this.config.profiles,
-                        defaultPrimaryProfileId: this.config.defaultPrimaryProfileId,
-                        defaultFallbackProfileIds: vals,
-                        scenarioRoutes: this.config.scenarioRoutes,
-                        botRoutes: this.config.botRoutes,
-                        rawAdaptiveRoutingJson: this.config.rawAdaptiveRoutingJson
-                      });
-                    }
-                  );
-                })
               }
               .alignItems(HorizontalAlign.Start)
               .width('100%')
@@ -709,7 +879,8 @@ export struct ModelConfigSheet {
               .borderRadius(18)
               .border({ width: 1, color: RokColor.cardBorder })
 
-              // Scenario Models (6 keys matching host/runtime/model-routing.mjs)
+              // Scenario Models (Host admin only; 7 keys matching host/runtime/model-routing.mjs)
+              if (!this.isMemberScope()) {
               Column({ space: 10 }) {
                 Text(RBL($r('app.string.scenario_models')))
                   .fontSize(14)
@@ -760,52 +931,46 @@ export struct ModelConfigSheet {
               .backgroundColor(RokColor.cardBg)
               .borderRadius(18)
               .border({ width: 1, color: RokColor.cardBorder })
+              }
 
-              // Per-Bot Model Routes
+              // Per-Bot Model Routes (with real RokBotAvatar via RokBotListRow)
               if (this.agents.length > 0) {
-                Column({ space: 10 }) {
-                  Text(RBL($r('app.string.per_bot_routes')))
-                    .fontSize(14)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor(RokColor.textPrimary)
+                Column({ space: 6 }) {
+                  SubHeaderV2({ title: new SubHeaderV2Title({ primaryTitle: RBL($r('app.string.per_bot_routes')) }) })
 
-                  Repeat<RokAgentSummary>(this.agents)
-                    .each((ri: RepeatItem<RokAgentSummary>) => {
-                    Row() {
-                      Text(ri.item.name)
-                        .fontSize(14)
-                        .fontColor(RokColor.textPrimary)
-                        .layoutWeight(1)
-                        .maxLines(1)
-                      Text(this.profileNameById(this.botRoutePrimary(ri.item.id)))
-                        .fontSize(12)
-                        .fontColor(RokColor.textSecondary)
-                        .constraintSize({ maxWidth: 160 })
-                        .maxLines(1)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      RokIcon({ name: 'chevronRight', iconSize: 15, color: RokColor.textTertiary })
-                    }
-                    .width('100%')
-                    .padding({ top: 8, bottom: 8 })
-                    .onClick(() => {
-                      this.openSingleChoice(
-                        ri.item.name,
-                        this.buildProfileOptions(true),
-                        this.botRoutePrimary(ri.item.id),
-                        (picked: string) => {
-                          this.setBotRoutePrimary(ri.item.id, picked);
-                        }
-                      );
-                    })
-                  })
-                    .key((ag: RokAgentSummary) => ag.id + '_' + ag.name + '_' + this.botRoutePrimary(ag.id) + '_' + String(this.configRev))
+                  Column() {
+                    Repeat<RokAgentSummary>(this.agents)
+                      .each((ri: RepeatItem<RokAgentSummary>) => {
+                        RokBotListRow({
+                          agentId: ri.item.id,
+                          agent: ri.item,
+                          name: ri.item.name,
+                          subtitle: this.profileNameById(this.botRoutePrimary(ri.item.id)),
+                          avatarSize: 34,
+                          showChevron: true,
+                          showDivider: ri.index < this.agents.length - 1,
+                          onTap: () => {
+                            this.openSingleChoice(
+                              ri.item.name,
+                              this.buildProfileOptions(true),
+                              this.botRoutePrimary(ri.item.id),
+                              (picked: string) => {
+                                this.setBotRoutePrimary(ri.item.id, picked);
+                              }
+                            );
+                          }
+                        })
+                      })
+                      .key((ag: RokAgentSummary) => ag.id + '_' + ag.name + '_' + this.botRoutePrimary(ag.id) + '_' + String(this.configRev))
+                  }
+                  .width('100%')
+                  .backgroundColor(RokColor.cardBg)
+                  .borderRadius(18)
+                  .border({ width: 0.8, color: RokColor.cardBorder })
+                  .clip(true)
                 }
                 .alignItems(HorizontalAlign.Start)
                 .width('100%')
-                .padding(16)
-                .backgroundColor(RokColor.cardBg)
-                .borderRadius(18)
-                .border({ width: 1, color: RokColor.cardBorder })
               }
             } else if (this.tab === 'profiles') {
               Button(RBL($r('app.string.new_model_profile')))

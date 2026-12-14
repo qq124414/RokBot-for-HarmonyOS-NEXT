@@ -1,8 +1,9 @@
 import { pasteboard } from '@kit.BasicServicesKit';
 import { curves, SelectionContainer } from '@kit.ArkUI';
-import { TranscriptEntry, TranscriptToolCall } from '@rokbot/core';
+import { humanizeTaskActivity, TranscriptEntry, TranscriptToolCall } from '@rokbot/core';
 import { RokIcon } from '../../../components/common/RokIcon';
 import { RokMarkdownView } from '../../../components/markdown/RokMarkdownView';
+import { RokUiStateV2 } from '../../../state/RokUiStateV2';
 import { RBL } from '../../../theme/RokLocalize';
 import { RokHarmonyEffects } from '../../../theme/RokHarmonyEffects';
 import { RokColor } from '../../../theme/RokTheme';
@@ -183,9 +184,23 @@ export struct MessageActivityTrailCard {
   @Param maxInnerWidthVp: number = 272;
   @Event onOpenCanvas: (canvasId: string) => void = () => {};
 
+  @Local private ui: RokUiStateV2 = RokUiStateV2.connect();
   @Local expanded: boolean = false;
   @Local expandedToolId: string = '';
   private lastEntryId: string = '';
+
+  private isZhLocale(): boolean {
+    const lang = this.ui.appLanguage === 'system' ? this.ui.systemLanguage : this.ui.appLanguage;
+    return lang.toLowerCase().startsWith('zh') || lang.length === 0;
+  }
+
+  private displayToolLabel(tool: TranscriptToolCall): string {
+    const raw = tool.summary.trim().length > 0 ? tool.summary.trim() : tool.name.trim();
+    if (raw.length === 0) {
+      return '';
+    }
+    return humanizeTaskActivity(raw, this.isZhLocale()) || raw;
+  }
 
   aboutToAppear(): void {
     this.lastEntryId = this.entry.id;
@@ -218,7 +233,7 @@ export struct MessageActivityTrailCard {
       return this.entry.streaming ? RBL($r('app.string.thinking')) : RBL($r('app.string.reasoning_complete'));
     }
     const latest = tcs[tcs.length - 1];
-    const latestLabel = latest.summary.length > 0 ? latest.summary : latest.name;
+    const latestLabel = this.displayToolLabel(latest);
     if (this.anyToolRunning()) {
       return RBL($r('app.string.running_2')) + latestLabel;
     }
@@ -294,7 +309,7 @@ export struct MessageActivityTrailCard {
                     iconSize: 13,
                     color: tcItem.item.status === 'failed' ? RokColor.danger : RokColor.blueAccent
                   })
-                  Text(tcItem.item.summary.length > 0 ? tcItem.item.summary : tcItem.item.name)
+                  Text(this.displayToolLabel(tcItem.item))
                     .fontSize(12.5)
                     .fontWeight(FontWeight.Medium)
                     .fontColor(RokColor.textPrimary)

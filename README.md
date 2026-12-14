@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/qq124414/RokBot-for-HarmonyOS-NEXT/releases"><img src="https://img.shields.io/badge/Release-v0.1.0--beta.1-2563eb?style=flat-square" alt="Release: v0.1.0-beta.1" /></a>
+  <a href="https://github.com/qq124414/RokBot-for-HarmonyOS-NEXT/releases"><img src="https://img.shields.io/badge/Release-v1.31.0-2563eb?style=flat-square" alt="Release: v1.31.0" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Noncommercial%201.0-f59e0b?style=flat-square" alt="License: RokBot Noncommercial License 1.0" /></a>
   <img src="https://img.shields.io/badge/HarmonyOS%20NEXT-API%2026%20%7C%20Stage-0a59f7?style=flat-square" alt="HarmonyOS NEXT API 26" />
   <img src="https://img.shields.io/badge/Form%20Factors-Phone%20%7C%20Foldable%20%7C%20Tri--Fold%20%7C%20Tablet%20%7C%202in1-111827?style=flat-square" alt="Form Factors" />
@@ -44,53 +44,61 @@ RokBot HarmonyOS NEXT 客户端在功能与协议上 **1:1 对齐 iOS / 桌面�
 
 ### 1. 私有连接、自动发现与异地组网
 
-- **零云端账号依赖**：支持 **6 位一次性配对码** 快速绑定，或使用 **账号 + 管理员/成员密码** 直接登录；自动维护 `clientDeviceId` 避免同机重复注册。
-- **多方式一键接入**：
+- **零云端账号依赖与多账号硬件保险库**：支持 **6 位一次性配对码** 快速绑定，或使用 **账号 + 管理员/成员密码** 直接登录；自动维护 `clientDeviceId` 避免同机重复注册。基于 `@kit.AssetStoreKit` / HUKS 硬件加密保存最多 **16 组多服务器 / 多租户账号凭据**，支持在个人页与配对页一键秒级切换或侧滑移除。
+- **多方式一键接入与自动回退**：
   - **局域网自动发现**：内置 `_rokbot._tcp` mDNS 广播扫描，打开配对页自动列出同一局域网内的 Host 实例；
   - **原生智感扫码与链接唤醒**：支持 `@kit.ScanKit` 扫描配对二维码、`rokbot-local://` / `rblocal://` Scheme 唤醒及 `https://app.rokbot.dev` App Linking 直达；
-  - **内置 `tailcat://` 加密隧道**：无需公网 IP、无需路由器端口映射，通过可选 `libRokTailcat.so` 原生库建立端到端加密内网穿透，也支持标准 HTTPS 反向代理公网接入。
+  - **内置 `tailcat://` 加密隧道与公网自动回退**：配对时自动同步下发 `tailcatLink`，无需公网 IP 或端口映射即可优先尝试端到端加密直连，超时 **3.5 秒自动无缝回退公网 HTTPS URL**，并内置 Ping/抖动与上下行吞吐双向测速卡片。
 
-### 2. 多协议模型管理与 6 大场景路由
+### 2. 多协议模型管理与 7 大场景路由
 
 无需打开电脑网页后台，在鸿蒙客户端内即可完成全套模型配置（操作敏感配置时通过内存态管理员密码临时提权，不在本地落盘明文密码）：
 
 - **三大主流接口协议原生支持**：`OpenAI Chat Completions`（`openai`）、`OpenAI Responses`（`openai-responses`）、`Anthropic Messages`（`anthropic`）。
 - **目录拉取与真实连通性测试**：支持一键拉取服务商远端模型列表、配置思考强度（Reasoning Effort），并发起最长 125 秒的真实流式连通测试。
-- **精细化场景路由与故障自动切换**：
-  - 支持为 **输入建议、上下文压缩、记忆提取、自动审核、子 Agent、定时例程** 6 大后台场景分别指定独立模型；
-  - 支持 **单 Bot 专属模型路由** 与最多 **8 级备用模型链（Fallback）**，主模型超时或报错时自动无感切至备用模型。
+- **精细化场景路由、热重载与多租户授权切换**：
+  - 支持为 **输入建议、上下文压缩、记忆提取、自动审核、子 Agent、定时例程、主动互动（`proactive`）** 7 大后台场景分别指定独立模型；
+  - 支持 **单 Bot 专属模型路由** 与最多 **8 级备用模型链（Fallback）**，主模型超时或报错时自动无感切至备用模型；
+  - 实时感知活跃运行态下的 **模型配置待重载状态**，支持管理员一键确认 **强制立即热重载**（`/local/model/reload/force`）；多租户成员获授 `allowModelSwitch` 权限后支持以 `scope: "member"` 配置个人默认模型与单 Bot 覆盖，并在对话顶栏直接切换模型。
 
-### 3. 沉浸式对话、输入建议 v2 与多 Bot 群聊
+### 3. 沉浸式对话、上下文窗口监控与多 Bot 群聊
 
-- **高性能原生富文本渲染**：
+- **高性能原生富文本与上下文监控**：
   - 流式 Markdown 解析（多级标题、任务列表、表格、引用块、链接探测器 `TextDataDetector`）；
   - 仓颉混合引擎驱动的代码块语法高亮（`@cangjie-tpc/prism_hybrid` + 一键复制/拖拽导出）与流式行内/块级 LaTeX 数学公式渲染（`@cangjie-tpc/formula_hybrid`）；
-  - 工具调用轨迹卡片、子任务折叠流、敏感命令审批卡、凭据授权请求卡与对话内动态交互表单。
+  - **聊天框侧边上下文环形进度胶囊与明细页**：单聊输入框侧边常驻磨砂圆环胶囊（`○ xx.x%` + 数字翻滚），轻点原地弹出 Rosen 弹簧浮窗查看 4 色分类 Token 分布、缓存命中、生效压缩阈值并一键「立即压缩上下文」，支持进入「完整明细」查看自动压缩策略与展开条目；
+  - **消息长按紧凑操作浮窗、自由选词与多选批量删除**：长按普通消息弹出轻量悬浮操作栏（6 枚一键表情回应 + 4×2 原生网格操作，支持跨段落「选词」自由拖选与快捷回复建议），支持单条删除与行内原生 `Checkbox` 多选批量删除；
+  - **输入框全屏编辑与长文本转附件**：支持多行文本全屏展开编辑与超长文本一键转文档附件发送；
+  - 工具调用轨迹卡片、敏感命令审批卡、凭据授权请求卡、原生按钮/`Chip` 交互表单、**自动化建议一键采纳卡**、**编码工作台链接卡**、气泡底角叠放 **表情回应徽章（Reactions）** 与 **AI 设置目录深链直达**（`rokbot-local://settings/<id>` 一键拉起 14+ 项客户端配置面板）；
+  - **任务进度「运行 · 计划」与实况窗联动**：对话顶栏悬浮原生 `ProgressType.Capsule` 进度胶囊，系统**灵动实况窗**跟随真实计划步数推进；点击展开「待办 / 记录」双段任务中心（完成项保留勾选直至收尾自动收起、留存任务运行历史、支持跳转下次定时任务）；
+  - **人设自适应主动关怀（Proactive Interactions）**：支持按全局与单 Bot 配置主动问候频率档位、每日上限、原生双 `TimePicker` 免打扰时段、频率退避策略与执行历史。
 - **输入建议 v2 与习惯学习**：
   - 输入框聚焦即刻渐显上下文建议条（按 Bot 严格隔离不串台）；
   - 支持多端同步的 **常用语（Custom Phrases）** 增删改排序、本地输入习惯评分学习与草稿离线补全，支持单独开关 AI 建议。
 - **桌面级多 Bot 群聊**：
   - 单页「`To:`」选人建群流程，一个群最多拉入 **6 个 Bot** 协同讨论；
   - 支持选人时 **当场内联新建 Bot** 并自动入群、72 字符智能群名生成，建群异常时自动原子回滚清理临时状态。
-- **高清媒体与本地毫秒级全文检索**：
+- **高清媒体与端云融合全文检索**：
   - 二级内存图片缓存、`@kit.PreviewKit` 多图连滑画廊预览、安全控件 `SaveButton` 免相册权限一键单张/批量存图、气泡内嵌原生 `Video` 播放；
-  - 基于 `@kit.NaturalLanguageKit` 中文分词 + **SQLite FTS5** 构建离线全文索引，跨会话历史秒级检索。
+  - 基于 `@kit.NaturalLanguageKit` 中文分词 + **SQLite FTS5** 构建离线全文索引，并融合 **服务端全历史检索**，跨会话历史秒级定位。
 
-### 4. 离线画布舞台、Bot 自管理、云电脑（VNC）与用量报表
+### 4. 离线画布舞台、插件工作台、Bot 自管理、云电脑（VNC）与用量报表
 
 | 模块 | 核心能力说明 |
 | :--- | :--- |
-| **画布舞台（Canvas Stage）** | Bot 生成的可交互网页、数据可视化图表与小工具在应用内离线沙盒直接运行（拦截全部外网请求、零 JS 桥接）；支持一键生成或吊销公开分享链接 |
-| **Bot 的电脑（Live VNC）** | 应用内实时查看并触控接管 Bot 所在的 Linux 容器桌面（noVNC），配备鸿蒙原生修饰键快捷栏（`Ctrl` / `Alt` / `Tab` / `Esc` / 方向键）与本地回环代理 |
-| **Bot 资料库与技能中心** | 查看与管理 Bot 长期记忆、参考资料文档（调用系统原生预览器打开 PDF/Office/代码）、MCP 工具与连接器权限（`Connectors`）、在线编写与同步 Bot 技能（`Skills`） |
-| **定时例程（Automations）** | 可视化管理 Bot 的定时/周期自动化任务、触发计划与历史执行日志 |
-| **凭据保险箱（Vault）** | 集中管理提供给 Bot 工具调用的受控密钥（只写不回显明文），配合对话内密钥请求卡片按需授权 |
-| **自绘用量统计仪表盘** | 基于 ArkUI `Canvas` 原生绘制 Token 与请求趋势图、模型/Bot 占比分布与逐条调用耗时明细，支持按时间段筛选 |
+| **画布舞台（Canvas Stage）** | Bot 生成的可交互网页、数据可视化图表与小工具在应用内离线沙盒直接运行（拦截全部外网请求、零 JS 桥接）；支持带实时加载态的公开访问开关按键、重新生成链接与 **自定义短链地址（Custom Slug）** |
+| **插件市场与编码工作台（实验性）** | 查看配对桌面宿主机已安装插件并启停/卸载，浏览开放 **插件市场** 与管理自定义 **第三方 HTTPS 插件源**；内置基于一次性 `ui-ticket` 票据与同源保护的页内浮动/分栏 **编码工作台（Orca Workbench）** |
+| **Bot 的电脑（Live VNC & 多 Box 路由）** | 应用内实时查看并触控接管 Bot 所在的 Linux 容器桌面（noVNC），配备鸿蒙原生修饰键快捷栏；支持 **单 Bot 执行容器（Execution Box）独立绑定切换**（跟随默认 / 本地或远程 Box / Instabox / 无电脑模式）、**Instabox 冷却倒计时状态提示** 与内嵌双向网速自检 |
+| **Bot 资料库、已发布应用与技能中心** | 查看与管理 Bot 长期记忆、参考资料文档（内置 `.docx` / `.xlsx` / `.pptx` 离线沙箱排版预览，并支持调用系统原生预览器打开 PDF/代码）、**已发布应用与待确认发布提案**、MCP 工具与连接器权限（`Connectors`），以及 **技能在线新建/编辑与修订历史一键回滚（`Skills Revisions`）** |
+| **定时例程（Automations）** | 可视化管理 Bot 的定时/周期自动化任务、触发计划与历史执行日志（自动遵循多租户细粒度功能权限） |
+| **凭据保险箱与审批审计（Vault & Audit）** | 集中管理提供给 Bot 工具调用的受控密钥（只写不回显明文）、全局自动审批规则与 **自动审批决策审计日志（Audit Log）** 双栏视图 |
+| **自绘用量统计仪表盘** | 基于 ArkUI `Canvas` 原生绘制 Token 与请求趋势图、模型/Bot 占比分布、**管理员「我的用量 / 全部用户」切换与按用户分布**、**平均/P50 首字延迟（TTFT）与纯解码输出速率（`tok/s`）** 及逐条调用耗时明细 |
+| **多租户权限、分组同步与关于页** | 实时执行成员 `createBots` / `maxBots` / 语音 / 云电脑 / 定时例程细粒度权限配额，多端同步侧边栏分组折叠态（`sidebarSections`），并提供独立「关于 RokBot」与非商业许可声明页 |
 | **一键数据迁移向导** | 内置 `MigrateWizardSheet`，支持预览并幂等导入旧版客户端的记忆、技能、例程与配置 |
 
 ### 5. 实时语音通话、四通道推送与硬件级隐私保护
 
-- **24kHz 实时双向语音通话与听书播控**：硬件级回声消除（AEC）实时语音对话浮层，支持灵动实况窗驻留；单条长回复支持调用 `@kit.SpeechKit` `TextReader` 呼出系统级悬浮听书面板朗读。
+- **24kHz 实时双向语音通话 2.0 与听书播控**：硬件级回声消除（AEC）实时语音对话浮层（550ms 灵敏停顿检测 + 960ms 抗抖动预缓冲，支持灵动实况窗驻留）；支持 **单 Bot 专属音色选择、`0.5x–2.0x` 精细语速调节与在线样音试听**，通话结束后生成 **通话回执卡片并支持逐轮对话语音重放**；单条长回复支持调用 `@kit.SpeechKit` `TextReader` 呼出系统级悬浮听书面板朗读。
 - **全渠道消息推送**：原生集成 **Huawei Push Kit** 离线系统推送，同时内置 **Bark**、**ntfy** 与 **自定义 Webhook** 推送配置，无华为推送证书的个人自签包也能稳定收通知。
 - **硬件加密与生物识别应用锁**：
   - 配对凭据与会话密钥存储于 `@kit.AssetStoreKit` + `@kit.UniversalKeystoreKit`（HUKS）硬件安全区域；
@@ -173,15 +181,16 @@ npx rokbot admin
 1. 浏览器访问 `http://<服务器地址>:18080/admin`，粘贴 `setup-key` 输出的一次性密钥，设置 **管理员密码（12–128 位）**。
 2. 若使用配对码绑定手机：进入管理页 **「设备与通知」**，点击生成 **6 位一次性配对码**（安装下方补丁包后同时支持生成扫码配对二维码）。
 
-#### 安装鸿蒙 NEXT 宿主机服务端补丁包（[`host-patch/`](host-patch/README.md)，强烈推荐）
+#### 安装鸿蒙 NEXT 宿主机服务端补丁包（[`host-patch/`](host-patch/README.md) `v2.0.1`，强烈推荐）
 
-官方原版上游 `hongfaqiu/rokbot` 尚未内置鸿蒙专属扩展路由。本仓库在 [`host-patch/`](host-patch/README.md) 提供了**零第三方依赖、幂等可逆、带 `node --check` 语法自检与失败自动回滚**的宿主机补丁包，安装后开启以下全部能力，且**对 Web、macOS、Windows、Linux、iOS、Android 客户端及后续 `python3 deploy.py update` 零副作用**：
+官方原版上游 `hongfaqiu/rokbot` 尚未内置鸿蒙专属扩展路由。本仓库在 [`host-patch/`](host-patch/README.md) 提供了**极简 7 覆盖层、零第三方依赖、幂等可逆、带 `node --check` 语法自检与失败自动回滚**的宿主机补丁包（全面兼容上游 `ab488ba` 与 `f998b54+`），安装后开启以下全部 **8 项能力**，且**对 Web、macOS、Windows、Linux、iOS、Android 客户端及后续 `python3 deploy.py update` 零副作用**：
 
 - `harmonyos` 原生设备身份识别、安装去重与 `/admin` 扫码配对二维码（`?qr=1`）；
-- 远程电脑（`RemoteBox` / 多节点 `RoutedSandBox`）`/workspace` 工作区文件分段直读与 HTML 预览回退；
+- 远程电脑（`RemoteBox` / 多节点 `RoutedSandBox`）`/workspace` 工作区文件流式分段直读与 HTML 预览回退；
 - `harmonyos` 内联 VNC 远程桌面 `Origin: null` 握手白名单；
 - 后台子 Agent 与后台恢复任务状态合并（完整保留原版 `vncUrl` 窗口信息）；
-- 凭据保险箱 `/local/vault` 与全局自动审批规则 `/local/auto-approve-rules`（含多租户管理员权限隔离）；
+- **运行 · 计划进度账本（`run-ledger`）**：按运行周期追踪计划/跟踪任务并留存运行历史（`GET /local/tasks/:agentId?history=1`），供顶栏胶囊、任务中心与系统实况窗联动；
+- 凭据保险箱 `/local/vault`、全局自动审批规则 `/local/auto-approve-rules`、审批审计日志 `/local/auto-approve-audit` 以及单 Bot 执行容器目录与绑定路由 `/local/boxes`、`/local/bots/:botId/box`（含多租户管理员权限隔离）；
 - **Huawei Push Kit**（AGC 服务账号 PS256 JWT + Push REST v3）离线系统推送、前台 SSE 流抑制与 20 秒窗口防重；
 - `/local/updates/harmony.json` 鸿蒙 `.hap` / `.app` ECDSA P-256 签名更新源与断点续传分发。
 
@@ -191,7 +200,7 @@ npx rokbot admin
 >
 > | 受影响模块 | 未打补丁（原版 Host）的具体表现 | 安装 `host-patch` 后 |
 > | :--- | :--- | :--- |
-> | **密码保险箱与全局审批规则** | 原版无 `/local/vault` 与 `/local/auto-approve-rules` 路由，进入「密码保险箱与规则」页报 `404`（仅对话内一次性密钥卡片可用，无法集中管理密钥与审批规则） | 完整可用（含多租户管理员权限隔离） |
+> | **密码保险箱、审批审计与单 Bot 容器切换** | 原版无 `/local/vault`、`/local/auto-approve-rules`、`/local/auto-approve-audit` 及 `/local/boxes` 设备路由，保险箱与审计日志页报 `404`，客户端内无法切换单 Bot 执行容器绑定 | 完整可用（支持目录读取与多租户管理员写权限隔离） |
 > | **Huawei Push Kit 系统推送** | 原版不识别 `huaweiToken` 与华为 AGC 凭据，注册报 `400` 并自动降级关闭（只能改用 Bark / ntfy / Webhook），且无鸿蒙前台 SSE 在线防重抑制 | 原生系统级离线推送 + 前台在线抑制 + 20 秒窗口防重 |
 > | **应用内 `.hap` 自托管更新** | 原版后台无法上传 `.hap` / `.app`，无 `/local/updates/harmony.json` 接口，客户端检查更新返回 `404` | 完整支持签名清单校验与断点续传下载 |
 > | **「Bot 的电脑」内嵌 VNC** | 原版 VNC `Origin: null` 白名单仅含 `ios` / `android`，鸿蒙 ArkWeb 内嵌桌面直连在严格来源校验下会被拒绝（`403 桌面请求来源不匹配`） | 原生放行 `harmonyos` 内联桌面握手 |
@@ -329,7 +338,7 @@ hvigorw --mode module -p module=entry@default -p product=default -p buildMode=re
 ```mermaid
 flowchart LR
   subgraph Entry["entry 模块（UI 与系统扩展层）"]
-    Shell["WorkspaceShell (1/2/3 栏自适应 + route_map.json 22 页动态路由)"]
+    Shell["WorkspaceShell (1/2/3 栏自适应 + route_map.json 23 页动态路由)"]
     Components["components/* (纯 UI 组件，DIP 桥接零 Store 耦合)"]
     Store["state/* (领域化 AppStore / 实况窗 / 卡片桥接)"]
     Ext["FormExtension / ShareExtension / InsightIntents"]
@@ -376,13 +385,13 @@ flowchart LR
 │       │   ├── components/  # 通用声明式组件与自研 Markdown 渲染树（纯 DIP 解耦）
 │       │   ├── entryability/# 主 UIAbility 生命周期、深色跟随、窗口断点与 App Linking 路由分发
 │       │   ├── extensions/  # 桌面服务卡片（Form）、系统分享接收页（Share）、小艺意图（Intents）
-│       │   ├── features/    # 22 个按需加载业务特性页（聊天、画布、VNC 电脑、群聊、模型、用量等）
+│       │   ├── features/    # 23 个按需加载业务特性页（聊天、任务、关怀、画布、VNC 电脑、群聊、模型、用量等）
 │       │   ├── state/       # 响应式状态中心与领域化 Helper
 │       │   └── theme/       # 系统资源色板映射（RokColor）、双语本地化（RBL）与 HDS 视觉动效
 │       └── resources/       # base / dark 深浅色盘、zh_CN / en_US 双语文案、route_map.json 路由表
 ├── hvigor/                  # Hvigor 构建工具链配置
 ├── host-patch/              # 原版 RokBot Host 宿主机无损增强补丁包（在线容器/源码双模式一键安装与回滚）
-├── tests/                   # 零真机依赖的 Node.js 核心协议单测与架构静态门禁（156 项断言）
+├── tests/                   # 零真机依赖的 Node.js 核心协议单测与架构静态门禁（210 项断言）
 ├── .github/workflows/       # GitHub Actions 快速测试门禁（ci.yml）与 HAP 自动打包发布流（build-hap.yml）
 ├── code-linter.json5        # 鸿蒙官方 ArkTS 性能与类型静态检查规则
 ├── LICENSE                  # RokBot Noncommercial License 1.0
@@ -398,18 +407,16 @@ flowchart LR
 1. **`libRokTailcat.so` 原生加密隧道库未预置，且官方上游尚未合入 OHOS 编译目标**：
    - 本仓库遵守纯源码门禁不包含 `.so` 二进制产物，直接克隆编译出的 `.hap` 默认不含 `libRokTailcat.so`：此时 **`tailcat://` 异地组网隧道与本地 Go VNC 回环代理（`RBProxyStart`）不可用**，需使用局域网 HTTP 或公网 HTTPS 反向代理直连（VNC 直连需配合 `host-patch`）。
    - 同时，官方原版 `hongfaqiu/rokbot` 的 `host/network/build-tailcat.py` 尚未合入 `--target ohos-arm64`（`ohos.go` / `ohos_proxy.go`），独立 OHOS Tailcat 源码补丁与 Release 预编译库仍在整理补齐中。
-2. **多服务器 / 多租户多账号并存与秒级切换尚未实现**：
-   - 桌面端支持同时保存多个 Host 实例或同一多租户 Host 下的多个账号并一键切换；当前鸿蒙客户端仅持久化单个当前连接，切换 Host 或账号需在「设置 → 断开连接并吊销」后重新配对。
-3. **部分桌面端近期新增特性尚未同步对齐**：
-   - **会话列表自定义分组栏（Sidebar Sections）**：当前按「进行中 / 已读」与置顶自动分组，尚未支持桌面端自定义分组创建与拖拽排序；
+2. **部分桌面端专属管理特性仍需配合网页后台**：
+   - **会话列表自定义文件夹创建与拖拽排序**：客户端已支持多端同步分组折叠态（`sidebarSections`），但新建任意自定义命名文件夹与拖拽编排仍需在桌面/网页端操作；
    - **Bot 头像 AI 文生图生成**：当前支持从系统相册选图与切换内置几何矢量头像风格，尚未接入调用 Host 图像模型在线生成头像的 UI 入口；
-   - **多租户成员管理面板**：客户端已适配普通成员（`member`）权限只读降级与个人密码修改，但增删多租户成员与分配角色仍需在 Host `/admin` 网页端操作；
+   - **多租户成员增删管理面板**：客户端已完整适配多账号硬件保险库秒切、细粒度成员权限配额（`createBots` / `maxBots` / `allowModelSwitch` 等）与个人密码修改，但增删多租户成员与分配角色仍需在 Host `/admin` 网页端操作；
    - **实时会议记录助手（Meetings / Local Pitman）**：暂未移植。
-4. **本机设备操控与宿主应用工具桥接（受鸿蒙沙盒限制暂不支持）**：
+3. **本机设备操控与宿主应用工具桥接（受鸿蒙沙盒限制暂不支持）**：
    - 不支持桌面端特有的本机终端命令执行（`/local-exec`）、本机屏幕键鼠接管（Computer Use）、本机浏览器自动登录 Cookie 同步及本机 Obsidian 仓库 / 系统邮件短信工具直连；Bot 的所有代码与桌面操作均运行在服务端 `box` 容器内。
-5. **应用内自托管更新需手动确认安装（无静默升级）**：
+4. **应用内自托管更新需手动确认安装（无静默升级）**：
    - 受零售版 HarmonyOS NEXT 签名与包管理权限限制，「检查更新」下载 `.hap` 并校验 SHA-256 后，仅能通过系统分享面板（`systemShare`）交由用户调起安装器处理，不支持应用内一键静默覆盖重启；且更新包的签名证书与 `.p7b` 设备 UDID 白名单必须与当前已装包一致。
-6. **公开应用市场分发与开箱即用华为推送/App Linking 待完善**：
+5. **公开应用市场分发与开箱即用华为推送/App Linking 待完善**：
    - 工程内默认 `bundleName` 与 `client_id` 仅面向开发调试；个人修改包名自签安装后，若不在自己的华为 AppGallery Connect 后台重新创建应用并替换 `entry/src/main/module.json5` 中的 `client_id` 与域名校验配置，**Huawei Push Kit** 与 **`https://app.rokbot.dev` App Linking** 将无法直接生效（需改用 Bark / ntfy / Webhook 推送与 `rokbot-local://` Scheme 唤醒）。
 
 ---
@@ -418,7 +425,7 @@ flowchart LR
 
 ### 本地单测
 
-使用 **Node.js >= 22.13**（利用内置 `node:test`、`node:sqlite` 与 TypeScript 类型剥离运行器，无需模拟器即可在 2 秒内跑完 156 项协议与架构门禁）：
+使用 **Node.js >= 22.13**（利用内置 `node:test`、`node:sqlite` 与 TypeScript 类型剥离运行器，无需模拟器即可在 2 秒内跑完 210 项协议与架构门禁）：
 
 ```bash
 node --test "tests/*.test.mjs"
@@ -428,10 +435,10 @@ node --test "tests/*.test.mjs"
 
 仓库内置两条 GitHub Actions 工作流：
 
-1. **快速门禁（[ci.yml](.github/workflows/ci.yml)）**：每次 Push / PR 自动拦截误提交的证书、私钥或二进制产物，并在 Ubuntu 环境运行全部 156 项单测。
+1. **快速门禁（[ci.yml](.github/workflows/ci.yml)）**：每次 Push / PR 自动拦截误提交的证书、私钥或二进制产物，并在 Ubuntu 环境运行全部 210 项单测。
 2. **HAP 自动构建、签名与 Release 发布（[build-hap.yml](.github/workflows/build-hap.yml)）**：
    - **默认零配置开箱即用**：每次推送 `main`、发起 PR 或手动点击 **Run workflow** 时，自动安装缓存 HarmonyOS NEXT Command Line Tools、拉取 OHPM 依赖、执行 `hvigorw assembleHap` 编译 Release 混淆包，并上传 `*-unsigned.hap` 及 `.sha256` 到 **Actions Artifacts**。
-   - **打标签自动发版**：推送 `v*` 标签（如 `git tag v0.1.0-beta.1 && git push origin v0.1.0-beta.1`）时，自动创建或更新 **GitHub Release**，并上传 `.hap`、`rokbot-harmony-host-patch.tar.gz` 与 `.sha256`。
+   - **打标签自动发版**：推送 `v*` 标签（如 `git tag v1.31.0 && git push origin v1.31.0`）时，自动创建或更新 **GitHub Release**，并上传 `.hap`、`rokbot-harmony-host-patch.tar.gz` 与 `.sha256`。
    - **可选：配置 Secrets 开启自动签名**（在仓库 **Settings → Secrets and variables → Actions** 中添加后额外产出经 `verify-app` 校验的 `*-signed.hap`）：
 
      | 类型 | 名称 | 说明 |

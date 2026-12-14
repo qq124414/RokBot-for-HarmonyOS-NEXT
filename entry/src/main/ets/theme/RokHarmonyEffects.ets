@@ -33,6 +33,9 @@ export class RokHarmonyEffects {
   private static cachedCapsuleTransition: TransitionEffect | null = null;
   private static cachedSuggestionTransition: TransitionEffect | null = null;
   private static cachedExpandRevealTransition: TransitionEffect | null = null;
+  private static cachedContextPopoverTransition: TransitionEffect | null = null;
+  private static cachedUserActionPopoverTransition: TransitionEffect | null = null;
+  private static cachedBotActionPopoverTransition: TransitionEffect | null = null;
 
   static supportsImmersiveMaterial(): boolean {
     if (!RokHarmonyEffects.immersiveChecked) {
@@ -267,6 +270,50 @@ export class RokHarmonyEffects {
         .animation({ curve: curves.springMotion(0.24, 0.90) });
     }
     return RokHarmonyEffects.cachedExpandRevealTransition;
+  }
+
+  static contextPopoverTransition(): TransitionEffect {
+    if (RokHarmonyEffects.cachedContextPopoverTransition === null) {
+      const appear = TransitionEffect.OPACITY
+        .combine(TransitionEffect.scale({ x: 0.72, y: 0.58, centerX: '88%', centerY: '100%' }))
+        .combine(TransitionEffect.translate({ y: 14 }))
+        .animation({ curve: curves.springMotion(0.30, 0.74) });
+      const disappear = TransitionEffect.OPACITY
+        .combine(TransitionEffect.scale({ x: 0.84, y: 0.72, centerX: '88%', centerY: '100%' }))
+        .combine(TransitionEffect.translate({ y: 10 }))
+        .animation({ curve: curves.springMotion(0.22, 0.88) });
+      RokHarmonyEffects.cachedContextPopoverTransition = TransitionEffect.asymmetric(appear, disappear);
+    }
+    return RokHarmonyEffects.cachedContextPopoverTransition;
+  }
+
+  static actionPopoverTransition(isUser: boolean): TransitionEffect {
+    if (isUser) {
+      if (RokHarmonyEffects.cachedUserActionPopoverTransition === null) {
+        const appear = TransitionEffect.OPACITY
+          .combine(TransitionEffect.scale({ x: 0.78, y: 0.66, centerX: '82%', centerY: '100%' }))
+          .combine(TransitionEffect.translate({ y: 10 }))
+          .animation({ curve: curves.springMotion(0.28, 0.74) });
+        const disappear = TransitionEffect.OPACITY
+          .combine(TransitionEffect.scale({ x: 0.86, y: 0.76, centerX: '82%', centerY: '100%' }))
+          .combine(TransitionEffect.translate({ y: 6 }))
+          .animation({ curve: curves.springMotion(0.20, 0.90) });
+        RokHarmonyEffects.cachedUserActionPopoverTransition = TransitionEffect.asymmetric(appear, disappear);
+      }
+      return RokHarmonyEffects.cachedUserActionPopoverTransition;
+    }
+    if (RokHarmonyEffects.cachedBotActionPopoverTransition === null) {
+      const appear = TransitionEffect.OPACITY
+        .combine(TransitionEffect.scale({ x: 0.78, y: 0.66, centerX: '18%', centerY: '100%' }))
+        .combine(TransitionEffect.translate({ y: 10 }))
+        .animation({ curve: curves.springMotion(0.28, 0.74) });
+      const disappear = TransitionEffect.OPACITY
+        .combine(TransitionEffect.scale({ x: 0.86, y: 0.76, centerX: '18%', centerY: '100%' }))
+        .combine(TransitionEffect.translate({ y: 6 }))
+        .animation({ curve: curves.springMotion(0.20, 0.90) });
+      RokHarmonyEffects.cachedBotActionPopoverTransition = TransitionEffect.asymmetric(appear, disappear);
+    }
+    return RokHarmonyEffects.cachedBotActionPopoverTransition;
   }
 
   static hapticTap(): void {

@@ -4,11 +4,24 @@
 import { common } from '@kit.AbilityKit';
 import {
   AgentAutomationDraft,
+  BotVoicePreference,
+  VoiceCallOptions,
+  VoiceCallRecord,
   AgentAutomationItem,
   AgentSkillWorkflowItem,
+  AgentTaskProgressSnapshot,
+  TaskOverviewBotItem,
+  ProactiveBotRuleDraft,
+  ProactiveDefaultsConfig,
+  ProactiveSettingsBundle,
+  ProactiveHistoryItem,
+  ProactiveTriggerResult,
   AppSettingsData,
   AttachmentTextPreview,
   AutoApproveRuleItem,
+  AutoApproveAuditItem,
+  ExecutionBoxesState,
+  ConnectionSpeedtestResult,
   AutomationWebhookCredential,
   BackgroundTaskInfo,
   BotNotificationRule,
@@ -17,6 +30,8 @@ import {
   CanvasSummaryItem,
   ConnectedComputerItem,
   ConnectionRecord,
+  SavedAccountItem,
+  SidebarSectionItem,
   ConnectorPluginItem,
   CreateGroupDraft,
   CreateGroupResult,
@@ -52,8 +67,25 @@ import {
   UsageDashboardData,
   UserProfileData,
   VaultSecretItem,
-  WidgetSnapshotData
+  WidgetSnapshotData,
+  AutomationSuggestionAcceptResult,
+  BotContextCompactResult,
+  BotContextSnapshot,
+  CanvasPageMetadata,
+  DeletableMessageItem,
+  MessageDeleteResult,
+  PluginMachineSummary,
+  PluginMarketplaceResult,
+  PluginRegistrySource,
+  PluginUiTicketResult,
+  PublishedAppItem,
+  PublishProposalItem,
+  ReplySuggestionsResult,
+  SkillDetailItem,
+  SkillRevisionItem
 } from './RokTypes';
+import { ReplyContextTurn } from '../api/UpstreamApi';
+import { Fields } from '../api/Wire';
 
 export interface StreamCallbacks {
   onStateChanged: (state: TransportState) => void;
@@ -69,6 +101,11 @@ export interface VoiceSessionCallbacks {
 }
 
 export interface IRokLifecycleServices {
+  listSavedAccounts(): Promise<Array<SavedAccountItem>>;
+  switchSavedAccount(accountId: string): Promise<ConnectionRecord | null>;
+  removeSavedAccount(accountId: string, revokeOnHost: boolean): Promise<boolean>;
+  prepareAddNewAccount(): Promise<void>;
+  setPreferTailcat(preferTailcat: boolean): Promise<ConnectionRecord>;
   // Lifecycle & Persistence
   init(context: common.Context): Promise<void>;
   loadConnection(): Promise<ConnectionRecord>;
@@ -117,6 +154,8 @@ export interface IRokStreamServices {
 }
 
 export interface IRokConversationServices {
+  getSidebarSections(): Promise<Array<SidebarSectionItem>>;
+  saveSidebarSections(sections: Array<SidebarSectionItem>): Promise<boolean>;
   // Core Host & Conversation RPCs (/api/*)
   getLocalStatus(): Promise<HostLocalStatus>;
   listAgents(): Promise<Array<RokAgentSummary>>;
@@ -132,6 +171,7 @@ export interface IRokConversationServices {
   cancelPrompt(agentId: string): Promise<boolean>;
   respondApproval(agentId: string, approvalId: string, approved: boolean, resolution?: string): Promise<boolean>;
   listAutoApproveRules(): Promise<Array<AutoApproveRuleItem>>;
+  listAutoApproveAudit(limit: number): Promise<Array<AutoApproveAuditItem>>;
   saveAutoApproveRule(ruleText: string): Promise<boolean>;
   deleteAutoApproveRule(ruleId: string): Promise<boolean>;
   submitSecretRequest(agentId: string, entryId: string, secretValue: string): Promise<boolean>;
@@ -166,10 +206,18 @@ export interface IRokConversationServices {
   searchGlobal(query: string, mediaOnly: boolean): Promise<SearchResultBundle>;
   searchConversation(agentId: string, query: string, beforeSeq: number): Promise<SearchResultBundle>;
   rerunAutomation(agentId: string, automationId: string): Promise<boolean>;
+  // In-Chat Message Delete, Reactions, Reply Suggestions & Full-History Search (v2026.12.11 - 1.31.0)
+  listDeletableMessages(agentId: string, limit?: number): Promise<Array<DeletableMessageItem>>;
+  deleteTranscriptMessages(agentId: string, entryIds: Array<string>): Promise<MessageDeleteResult>;
+  suggestMessageReplies(agentId: string, subjectText: string, subjectRole: string, context: Array<ReplyContextTurn>): Promise<ReplySuggestionsResult>;
+  acceptAutomationSuggestion(agentId: string, entryId: string): Promise<AutomationSuggestionAcceptResult>;
+  sendMessageReaction(agentId: string, entryId: string, emoji: string): Promise<boolean>;
+  searchTranscriptsFullHistory(query: string, agentId?: string, beforeSeq?: number): Promise<SearchResultBundle>;
 
 }
 
 export interface IRokModelSuggestionServices {
+  forceReloadModelConfig(adminPassword?: string): Promise<ModelSaveResult>;
   // Models & Routing (/local/model/*)
   getModelConfig(): Promise<ModelConfigState>;
   saveModelConfig(state: ModelConfigState, adminPassword: string): Promise<ModelSaveResult>;
@@ -191,6 +239,16 @@ export interface IRokModelSuggestionServices {
 }
 
 export interface IRokWorkspaceServices {
+  getTasksOverview(): Promise<Array<TaskOverviewBotItem>>;
+  getAgentTaskProgress(agentId: string, history?: boolean): Promise<AgentTaskProgressSnapshot | null>;
+  mutateAgentTask(agentId: string, op: string, key: string, status: string, title: string, notes?: string): Promise<AgentTaskProgressSnapshot | null>;
+  nudgeAgentTask(agentId: string, kind: string, workId?: string): Promise<AgentTaskProgressSnapshot | null>;
+  getProactiveSettings(): Promise<ProactiveSettingsBundle>;
+  saveProactiveDefaults(bundle: ProactiveSettingsBundle, defaults: ProactiveDefaultsConfig): Promise<ProactiveSettingsBundle>;
+  saveBotProactiveRule(bundle: ProactiveSettingsBundle, agentId: string, rule: ProactiveBotRuleDraft): Promise<ProactiveSettingsBundle>;
+  getProactiveHistory(agentId: string, limit: number): Promise<Array<ProactiveHistoryItem>>;
+  triggerProactiveTest(agentId: string, hint?: string): Promise<ProactiveTriggerResult>;
+
   // Library & Canvas (/local/files*, /local/canvases, /local/mobile-rpc/*)
   listLibraryFiles(agentId: string): Promise<Array<LibraryFileItem>>;
   uploadLibraryFile(agentId: string, localFilePath: string, fileName: string): Promise<boolean>;
@@ -204,6 +262,8 @@ export interface IRokWorkspaceServices {
   // Computers & VNC (/local/computers, /api/getForeverBoxStatus, /api/handBackForeverBox)
   listComputers(): Promise<Array<ConnectedComputerItem>>;
   getForeverBoxViewer(agentId: string, ensureRunning: boolean): Promise<ForeverBoxStatus>;
+  getExecutionBoxesState(agentId: string): Promise<ExecutionBoxesState>;
+  setBotExecutionBox(agentId: string, executionBoxId: string): Promise<ExecutionBoxesState>;
   completeBoxHandoff(agentId: string, requestId: string): Promise<boolean>;
   ensureBotResumedAfterHandoff(agentId: string, requestId: string): Promise<boolean>;
   probeAgentBackgroundTasks(agentId: string): Promise<Array<BackgroundTaskInfo>>;
@@ -226,7 +286,7 @@ export interface IRokWorkspaceServices {
   getAutomationWebhookCredential(agentId: string, automationId: string): Promise<AutomationWebhookCredential>;
 
   // Usage, Profile & Migration
-  getUsageDashboard(period: string): Promise<UsageDashboardData>;
+  getUsageDashboard(period: string, scope?: string): Promise<UsageDashboardData>;
   getBotUsageQuickSummary(agentId: string): Promise<BotUsageQuickSummary>;
   getUserProfile(): Promise<UserProfileData>;
   saveUserProfile(profile: UserProfileData): Promise<boolean>;
@@ -234,6 +294,38 @@ export interface IRokWorkspaceServices {
   saveBotNotificationRules(rules: Array<BotNotificationRule>): Promise<boolean>;
   exportMigrationArchive(destFilePath: string): Promise<MigrationJobReport>;
   importMigrationArchive(srcFilePath: string): Promise<MigrationJobReport>;
+
+  // Bot Context Window Inspector (#277)
+  getContextOverview(): Promise<Array<BotContextSnapshot>>;
+  getBotContextSnapshot(agentId: string, includeItems?: boolean, category?: string): Promise<BotContextSnapshot>;
+  forceCompactBotContext(agentId: string, force?: boolean): Promise<BotContextCompactResult>;
+
+  // Experimental Plugin Marketplace & Workbench (#255/#263/#266)
+  listDesktopPlugins(): Promise<Array<PluginMachineSummary>>;
+  searchPluginMarketplace(query?: string, category?: string, source?: string): Promise<PluginMarketplaceResult>;
+  listPluginRegistries(): Promise<Array<PluginRegistrySource>>;
+  addPluginRegistry(registryUrl: string, name?: string): Promise<Array<PluginRegistrySource>>;
+  removePluginRegistry(registryUrl: string): Promise<Array<PluginRegistrySource>>;
+  installMarketplacePlugin(pluginId: string, machineId?: string, registryUrl?: string): Promise<boolean>;
+  uninstallMarketplacePlugin(pluginId: string, machineId?: string): Promise<boolean>;
+  toggleMarketplacePlugin(pluginId: string, enabled: boolean, machineId?: string): Promise<boolean>;
+  issuePluginUiTicket(pluginId: string): Promise<PluginUiTicketResult>;
+  sendPluginCommand(machineId: string, pluginId: string, command: string, args?: Fields): Promise<Object>;
+
+  // Skills Revisions, Shared Pages Custom Slug & Published Apps (1.31.0)
+  listAgentSkillsDetail(agentId: string): Promise<Array<SkillDetailItem>>;
+  addAgentSkill(agentId: string, name: string, description: string, content: string): Promise<boolean>;
+  updateAgentSkill(agentId: string, name: string, description: string, content: string): Promise<boolean>;
+  removeAgentSkill(agentId: string, name: string): Promise<boolean>;
+  listSkillRevisions(agentId: string, skillName: string): Promise<Array<SkillRevisionItem>>;
+  revertAgentSkill(agentId: string, skillName: string, revisionId: string): Promise<boolean>;
+  getCanvasPageMetadata(canvasId: string): Promise<CanvasPageMetadata>;
+  setCanvasPageSlug(canvasId: string, slug: string): Promise<CanvasPageMetadata>;
+  listPublishedApps(bcId?: string): Promise<Array<PublishedAppItem>>;
+  updatePublishedApp(slug: string, visibility: string, newSlug?: string): Promise<boolean>;
+  listPublishProposals(bcId?: string): Promise<Array<PublishProposalItem>>;
+  confirmPublishProposal(proposalId: string, slug: string, visibility: string): Promise<boolean>;
+  dismissPublishProposal(proposalId: string): Promise<boolean>;
 
 }
 
@@ -246,6 +338,14 @@ export interface IRokSpeechAndVoiceServices {
   setVoiceSpeakerOn(speakerOn: boolean): void;
   isVoiceSpeakerOn(): boolean;
   isVoiceRunning(): boolean;
+  getVoiceOptions(): Promise<VoiceCallOptions>;
+  loadBotVoicePreference(agentId: string): Promise<BotVoicePreference>;
+  saveBotVoicePreference(agentId: string, preference: BotVoicePreference): Promise<boolean>;
+  previewVoiceSample(agentId: string, sampleText: string, preference: BotVoicePreference): Promise<boolean>;
+  replayVoiceCallTurn(agentId: string, speaker: string, text: string): Promise<boolean>;
+  stopVoicePreviewOrReplay(): void;
+  isVoicePreviewOrReplayActive(): boolean;
+  getVoiceCallRecord(agentId: string, callId: string): Promise<VoiceCallRecord | null>;
   transcribeAudioFile(audioFilePath: string): Promise<string>;
   synthesizeSpeechToFile(text: string, destFilePath: string): Promise<string>;
   readAloudWithSystemPanel(entryId: string, title: string, author: string, text: string): Promise<boolean>;
@@ -257,6 +357,7 @@ export type IRokMediaVoiceServices = IRokSpeechAndVoiceServices;
 export interface IRokExtensionServices {
   // System Extensions & Intents Support (/local/app-intents/* & Form Snapshot)
   initExtension(context: common.Context): Promise<void>;
+  refreshExtensionState(context: common.Context): Promise<void>;
   saveWidgetSnapshot(snapshot: WidgetSnapshotData): Promise<void>;
   loadWidgetSnapshot(): Promise<WidgetSnapshotData>;
   sendQuickIntentMessage(agentId: string, text: string, attachmentPaths: Array<string>, attachmentNames: Array<string>): Promise<boolean>;
@@ -264,6 +365,7 @@ export interface IRokExtensionServices {
 }
 
 export interface IRokDiagnosticsServices {
+  runConnectionSpeedtest(onProgress?: (state: ConnectionSpeedtestResult) => void): Promise<ConnectionSpeedtestResult>;
   // Diagnostics
   recordDiagnostic(category: string, name: string, detail: string): void;
   listDiagnostics(): Promise<Array<DiagnosticEventItem>>;
@@ -273,3 +375,5 @@ export interface IRokDiagnosticsServices {
 export interface IRokCoreServices extends IRokLifecycleServices, IRokPairingServices, IRokStreamServices,
   IRokConversationServices, IRokModelSuggestionServices, IRokWorkspaceServices, IRokSpeechAndVoiceServices,
   IRokExtensionServices, IRokDiagnosticsServices {}
+
+export type IRokCoreContract = IRokCoreServices;

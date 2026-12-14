@@ -1,6 +1,11 @@
 import { common } from '@kit.AbilityKit';
-import { isLocalBundleFileUri, TranscriptAttachment } from '@rokbot/core';
-import { detectCodeLanguage, extractInlineHtmlBlock } from '../../../components/common/RokCodeHighlighter';
+import {
+  detectCodeLanguage,
+  extractInlineHtmlBlock,
+  isLocalBundleFileUri,
+  TranscriptAttachment
+} from '@rokbot/core';
+import { detectOfficeDocumentKind } from '../../../components/common/RokOfficeHtmlRenderer';
 import { RokIcon } from '../../../components/common/RokIcon';
 import { RokInlineWebCard } from '../../../components/common/RokInlineWebCard';
 import { RokAppStore } from '../../../state/RokAppStore';
@@ -60,6 +65,10 @@ export function resolveAttachmentKindLabel(att: TranscriptAttachment): string {
   const ref = (att.name || att.path || att.url).toLowerCase();
   const mime = (att.mimeType || '').toLowerCase();
   if (mime === 'application/pdf' || /\.pdf(?:[?#]|$)/i.test(ref)) return RBL($r('app.string.pdf'));
+  const officeKind = detectOfficeDocumentKind(ref, mime);
+  if (officeKind === 'word') return RBL($r('app.string.word_document'));
+  if (officeKind === 'excel') return RBL($r('app.string.excel_spreadsheet'));
+  if (officeKind === 'ppt') return RBL($r('app.string.ppt_presentation'));
   if (mime === 'text/html' || /\.(html?|xhtml)(?:[?#]|$)/i.test(ref)) return RBL($r('app.string.html'));
   if (mime === 'text/markdown' || /\.(md|markdown|mdx)(?:[?#]|$)/i.test(ref)) return RBL($r('app.string.markdown'));
   if (mime === 'application/json' || /\.(json|jsonc|json5|ndjson)(?:[?#]|$)/i.test(ref)) return 'JSON';

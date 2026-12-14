@@ -4,8 +4,8 @@ import { image } from '@kit.ImageKit';
 import { i18n } from '@kit.LocalizationKit';
 import { http } from '@kit.NetworkKit';
 import { fileIo, fileUri } from '@kit.CoreFileKit';
-import { AttachmentTextPreview, BotNotificationRule, CreateGroupDraft, CreateGroupResult, HostLocalStatus, MigrationJobReport, RealtimeStreamDelta, RokAgentSummary, SearchMatchItem, SearchResultBundle,
-  SendPromptInput, SendPromptResult, TranscriptAttachment, TranscriptEntry, TranscriptWindowPage, UploadedAttachmentRef, UsageBreakdownRow, UsageDailyPoint, UsageDashboardData, UserProfileData } from '../types/RokTypes';
+import { AttachmentTextPreview, AutoApproveAuditItem, BotNotificationRule, CreateGroupDraft, CreateGroupResult, HostLocalStatus, MigrationJobReport, RealtimeStreamDelta, RokAgentSummary, SearchMatchItem, SearchResultBundle,
+  SendPromptInput, SendPromptResult, SidebarSectionItem, TranscriptAttachment, TranscriptEntry, TranscriptWindowPage, UploadedAttachmentRef, UsageDashboardData, UserProfileData } from '../types/RokTypes';
 import { GatewayFrame } from '../network/RokGatewayClient';
 import { RokLocalStore } from '../store/RokLocalStore';
 import { SecureStorage } from '../store/SecureStorage';
@@ -13,9 +13,12 @@ import { RokTaskPool } from '../concurrent/RokTaskPool';
 import { atomicWriteAsync, extensionForMime, leafName, readChunk, readFile, removeFile, tempName } from '../store/LocalFiles';
 import { SseFrame } from '../types/RokTypes';
 import { HostHttp } from '../network/HostHttp';
-import { agentSummary, attachmentBasename, attachmentMime, groupName, normalizeApprovalStatus, normalizeEntry, transcriptPage } from './ConversationProtocol';
+import { agentSummary, applyTaskProgressFrame, attachmentBasename, attachmentMime, groupName, normalizeApprovalStatus, normalizeEntry, transcriptPage } from './ConversationProtocol';
 import { Fields, argument, fields, flag, idBody, isList, list, messageOf, num, str, timestamp } from './Wire';
 import { WorkspaceApi, accepted, parseForeverBoxStatusPayload } from './WorkspaceApi';
+import { parseAutoApproveAuditList } from './BoxSpeedAuditProtocol';
+import { humanizeTaskActivity, isBookkeepingActivity } from './TaskProgress';
+import { parseModelReloadStatus, parseSidebarSections, parseUsageDashboardPayload, parseUserGranularPermissions, parseUserModelPolicy } from './TenantAndReloadProtocol';
 import { downloadChunks, isTextAttachment, libraryError, libraryName, readTextPart, remotePosixPath, remotePosixPaths, rpcDataUrl, textPreview } from './AttachmentTransfer';
 
 interface StagedFile { local: string; name: string; bytes: number; uploaded: Map<string, string>; }
@@ -74,13 +77,6 @@ function searchPage(raw: Object, agentId: string): SearchResultBundle {
   }
   return result;
 }
-function usageRows(raw: Object): Array<UsageBreakdownRow> {
-  return list(raw).map((value: Object): UsageBreakdownRow => {
-    const item = fields(value); const row: UsageBreakdownRow = { key: str(item['key']), label: str(item['label'], str(item['key'])),
-      requests: num(item['requests']), totalTokens: num(item['total']), costUsd: num(item['cost']) }; return row;
-  });
-}
-
 let activeBundleName: string = 'dev.rokbot.local';
 
 export function getActiveBundleName(): string { return activeBundleName; }
@@ -111,7 +107,10 @@ export class RokHostApi {
   private avatarRevision: number = 0;
   private readonly mediaWrites: Set<Promise<void>> = new Set();
   private readonly httpOrigin: () => string;
-  constructor(client: HostHttp, local: RokLocalStore, secure: SecureStorage, workspace: WorkspaceApi, httpOrigin: () => string = (): string => '') {
+  private readonly accountId: () => string;
+  constructor(client: HostHttp, local: RokLocalStore, secure: SecureStorage, workspace: WorkspaceApi, httpOrigin: () => string = (): string => '',
+    accountId: () => string = (): string => '') {
+    this.accountId = accountId;
     this.workspace = workspace; this.http = client; this.local = local; this.secure = secure; this.httpOrigin = httpOrigin;
   }
   configurePaths(cacheDir: string, mediaDir: string): void {
@@ -219,13 +218,58 @@ export class RokHostApi {
     this.staged.forEach((item: StagedFile): void => removeFile(item.local)); this.staged.clear();
   }
   async getLocalStatus(): Promise<HostLocalStatus> {
+    const accountId = this.accountId();
     const item = fields(await this.http.json('/local/status')); const hostVersion = item['hostVersion'];
+    const role = str(item['role'], str(item['pairedWith']));
+    const isAdmin = item['isAdmin'] !== undefined ? flag(item['isAdmin']) : role !== 'member';
+    const canConfig = item['canConfigureModel'] !== undefined ? flag(item['canConfigureModel']) : role !== 'member';
+    const scopeRaw = str(item['modelConfigScope']);
+    const modelConfigScope = scopeRaw || (isAdmin ? 'host' : (canConfig ? 'member' : 'readonly'));
     const result: HostLocalStatus = { ok: flag(item['ok']), connected: flag(item['ok']), needsModel: flag(item['needsModel']), hostName: str(item['hostName']),
-      version: str(hostVersion, str(fields(hostVersion)['version'])), role: str(item['role'], str(item['pairedWith'])), userId: str(item['userId']),
-      isAdmin: item['isAdmin'] !== undefined ? flag(item['isAdmin']) : str(item['role']) !== 'member',
-      canConfigureModel: item['canConfigureModel'] !== undefined ? flag(item['canConfigureModel']) : str(item['role']) !== 'member',
-      hostConfigReadOnly: flag(item['hostConfigReadOnly']) || str(item['role']) === 'member' };
+      version: str(hostVersion, str(fields(hostVersion)['version'])), role: role, userId: str(item['userId']),
+      isAdmin: isAdmin, canConfigureModel: canConfig, modelConfigScope: modelConfigScope,
+      hostConfigReadOnly: flag(item['hostConfigReadOnly']) || role === 'member' };
+    result.permissions = parseUserGranularPermissions(item['permissions'], result.isAdmin === true);
+    result.modelPolicy = parseUserModelPolicy(item['modelPolicy']);
+    result.reload = parseModelReloadStatus(item['reload']);
+    await this.updateAccountMeta(accountId, result.hostName, str(item['userName'], str(item['displayName'])), result.userId ?? '', result.role);
     return result;
+  }
+
+  private async updateAccountMeta(accountId: string, hostName: string, userName: string, userId: string, role: string): Promise<void> {
+    if (!accountId || accountId !== this.accountId() || accountId !== this.secure.activeAccountId()) return;
+    try { await this.secure.updateActiveAccountMeta(hostName, userName, userId, role); }
+    catch (error) { CoreLogger.warn('RokHostApi', 'account metadata', error as Error); }
+  }
+
+  async getSidebarSections(): Promise<Array<SidebarSectionItem>> {
+    const accountId = this.accountId();
+    if (!accountId) return [];
+    const key = 'sidebar_sections_' + accountId;
+    let sections: Array<SidebarSectionItem>;
+    try {
+      const res = fields(await this.http.rpc('getHostSettings'));
+      sections = parseSidebarSections(res['sidebarSections']);
+    } catch {
+      const cached = await this.secure.read(key);
+      return cached && this.accountId() === accountId ? parseSidebarSections(JSON.parse(cached) as Object) : [];
+    }
+    if (this.accountId() !== accountId) return [];
+    try { await this.secure.write(key, JSON.stringify(sections)); }
+    catch (error) { CoreLogger.warn('RokHostApi', 'cache sidebar', error as Error); }
+    return this.accountId() === accountId ? sections : [];
+  }
+
+  async saveSidebarSections(sections: Array<SidebarSectionItem>): Promise<boolean> {
+    const accountId = this.accountId();
+    if (!accountId) return false;
+    try {
+      const serialized = parseSidebarSections(sections);
+      await this.secure.write('sidebar_sections_' + accountId, JSON.stringify(serialized));
+      if (this.accountId() !== accountId) return false;
+      await this.http.rpc('setHostSettings', argument('sidebarSections', serialized));
+      return this.accountId() === accountId;
+    } catch { return false; }
   }
   async changeAccountPassword(currentPassword: string, newPassword: string): Promise<boolean> {
     const body = argument('currentPassword', currentPassword);
@@ -547,6 +591,12 @@ export class RokHostApi {
     const decision: Decision = { entryId: str(entry['id']), method: method };
     if (requestId) this.decisions.set(agentId + ':' + requestId, decision);
   }
+  async listAutoApproveAudit(limit: number): Promise<Array<AutoApproveAuditItem>> {
+    const clamped = Number.isNaN(limit) ? 100 : Math.max(1, Math.min(500, Math.floor(limit)));
+    try { return parseAutoApproveAuditList(await this.http.json('/local/auto-approve-audit?limit=' + clamped)); }
+    catch { return []; }
+  }
+
   private realtimeEntry(raw: Object, agentId: string, origin: string): TranscriptEntry | null {
     const entry = normalizeEntry(raw, agentId, origin);
     this.recordDecision(raw, agentId);
@@ -563,11 +613,17 @@ export class RokHostApi {
       agents: [], upsertedAgent: null, activityPhase: '', isRunning: false, hasRunningFlag: false };
     let data: Fields;
     try { data = (frame as GatewayFrame).parsed ?? fields(JSON.parse(frame.rawJson) as Object); }
-    catch { CoreLogger.warn('RokHostApi', 'parseRealtimeFrame', 'Invalid JSON'); return delta; }
+    catch {
+      CoreLogger.warn('RokHostApi', 'parseRealtimeFrame', 'Invalid JSON');
+      const empty: Fields = {};
+      applyTaskProgressFrame(frame, empty, empty, delta);
+      return delta;
+    }
     const channel = str(data['channel']) || frame.channel; const payload = fields(data['payload']);
     const agentId = str(payload['agentId']) || str(fields(payload['entry'])['agentId']) || str(fields(payload['update'])['agentId']) ||
       str(payload['sessionId']) || str(payload['activeAgentId']) || frame.agentId;
     delta.agentId = agentId;
+    if (applyTaskProgressFrame(frame, data, payload, delta)) return delta;
     if (channel === 'transcript') {
       const type = str(payload['type']); const entry = payload['entry'];
       if (type === 'snapshot' && isList(payload['entries'])) {
@@ -599,6 +655,38 @@ export class RokHostApi {
             delta.statusUpdateEntryId = targetEntryId;
             delta.statusUpdateRequestId = targetReqId;
             delta.statusUpdateValue = statusVal;
+          }
+        } else {
+          // Route live inline tool-call transcript updates straight into the chat thinking bubble.
+          const toolName = str(update['toolName']) || str(update['name']);
+          if (toolName && !isBookkeepingActivity(toolName)) {
+            const args = fields(update['args']);
+            const input = fields(update['input']);
+            const detail = str(update['command']) || str(args['command']) || str(input['command']) ||
+              str(update['path']) || str(args['path']) || str(input['path']) ||
+              str(update['query']) || str(args['query']) || str(input['query']) ||
+              str(update['label']) || str(update['title']) || str(update['description']);
+            const rawLine = detail ? `${toolName}: ${detail}` : toolName;
+            const label = humanizeTaskActivity(rawLine, true);
+            if (label) {
+              delta.kind = 'agent_activity';
+              delta.activityPhase = 'working';
+              delta.activityLabel = label;
+              delta.hasRunningFlag = true;
+              delta.isRunning = true;
+            }
+          } else if (updateType === 'status' || updateType === 'progress' || updateType === 'activity') {
+            const text = str(update['label']) || str(update['message']) || str(update['text']) || str(update['status']);
+            if (text && !isBookkeepingActivity(text)) {
+              const label = humanizeTaskActivity(text, true);
+              if (label) {
+                delta.kind = 'agent_activity';
+                delta.activityPhase = 'working';
+                delta.activityLabel = label;
+                delta.hasRunningFlag = true;
+                delta.isRunning = true;
+              }
+            }
           }
         }
       }
@@ -915,20 +1003,18 @@ export class RokHostApi {
     const result = flag(fields(await this.http.json('/local/app-intents/SendGrokBotUserMessage', http.RequestMethod.POST, body))['dispatched']);
     if (result) this.releasePaths(paths); return result;
   }
-  async getUsageDashboard(period: string): Promise<UsageDashboardData> {
-    const data = fields(await this.http.json('/local/usage/report?range=' + encodeURIComponent(period) + '&limit=1'));
-    const totals = fields(data['totals']); const dimensions = fields(data['dimensions']);
-    const result: UsageDashboardData = { period: period, totalRequests: num(totals['requests']), totalInputTokens: num(totals['input']), totalOutputTokens: num(totals['output']),
-      totalCostUsd: num(totals['cost']), dailySeries: [], byModel: usageRows(dimensions['model']), byAgent: usageRows(dimensions['agent']) };
-    for (const item of list(data['buckets']).map(fields)) {
-      const point: UsageDailyPoint = { dateLabel: str(item['start']), inputTokens: num(item['input']), outputTokens: num(item['output']), totalTokens: num(item['total']), requests: num(item['requests']), costUsd: num(item['cost']) };
-      result.dailySeries.push(point);
+  async getUsageDashboard(period: string, scope: string = ''): Promise<UsageDashboardData> {
+    let query = '/local/usage/report?range=' + encodeURIComponent(period) + '&limit=1';
+    if (scope === 'self' || scope === 'all') {
+      query += '&scope=' + scope;
     }
-    return result;
+    return parseUsageDashboardPayload(await this.http.json(query), period);
   }
   async getUserProfile(): Promise<UserProfileData> {
+    const accountId = this.accountId();
     const item = fields(await this.http.json('/local/profile')); const settings = await this.secure.loadAppSettings();
     const result: UserProfileData = { userName: str(item['displayName']), hostName: str(item['hostName']), avatarStyle: settings.avatarStyle, avatarDataUrl: str(item['avatarDataUrl']) };
+    await this.updateAccountMeta(accountId, result.hostName, result.userName, str(item['userId']), str(item['role']));
     return result;
   }
   async saveUserProfile(profile: UserProfileData): Promise<boolean> {

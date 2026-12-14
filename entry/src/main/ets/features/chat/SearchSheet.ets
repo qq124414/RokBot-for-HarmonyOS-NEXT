@@ -165,6 +165,25 @@ export struct SearchSheet {
     }, 180);
   }
 
+  private mergeUniqueMatches(primary: Array<SearchMatchItem>, extra: Array<SearchMatchItem>): Array<SearchMatchItem> {
+    if (extra.length === 0) return primary;
+    const seen = new Set<string>();
+    const out: Array<SearchMatchItem> = [];
+    for (let i = 0; i < primary.length; i++) {
+      const key = primary[i].agentId + '::' + primary[i].entryId;
+      seen.add(key);
+      out.push(primary[i]);
+    }
+    for (let i = 0; i < extra.length; i++) {
+      const key = extra[i].agentId + '::' + extra[i].entryId;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(extra[i]);
+      }
+    }
+    return out;
+  }
+
   private async runSearch(): Promise<void> {
     const q = this.query.trim();
     const seq = ++this.searchSeq;
@@ -179,13 +198,25 @@ export struct SearchSheet {
       const core = this.store.requireCore();
       if (this.scope === 'current' && this.activeAgentId.length > 0) {
         const bundle = await core.searchConversation(this.activeAgentId, q, 0);
+        let merged = bundle.matches;
+        try {
+          const full = await core.searchTranscriptsFullHistory(q, this.activeAgentId, 0);
+          merged = this.mergeUniqueMatches(merged, full.matches);
+        } catch {}
         if (seq === this.searchSeq) {
-          this.results = bundle.matches;
+          this.results = merged;
         }
       } else {
         const bundle = await core.searchGlobal(q, this.scope === 'media');
+        let merged = bundle.matches;
+        if (this.scope !== 'media') {
+          try {
+            const full = await core.searchTranscriptsFullHistory(q, '', 0);
+            merged = this.mergeUniqueMatches(merged, full.matches);
+          } catch {}
+        }
         if (seq === this.searchSeq) {
-          this.results = bundle.matches;
+          this.results = merged;
         }
       }
     } catch {

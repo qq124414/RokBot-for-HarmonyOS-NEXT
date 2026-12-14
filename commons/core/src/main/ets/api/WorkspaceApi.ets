@@ -6,11 +6,12 @@ import { hash } from '@kit.CoreFileKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { AgentAutomationDraft, AgentAutomationItem, AgentAutomationRunItem, AgentSkillWorkflowItem, AutoApproveRuleItem, AutomationWebhookCredential, BackgroundTaskInfo, BotUsageQuickSummary,
   CanvasShareState, CanvasSummaryItem, ConnectedComputerItem, ConnectorPluginItem, ConnectorVariableField,
-  ConnectorToolPermissionItem, ForeverBoxStatus, LibraryFileItem, VaultSecretItem } from '../types/RokTypes';
+  ConnectorToolPermissionItem, ExecutionBoxesState, ForeverBoxStatus, LibraryFileItem, VaultSecretItem } from '../types/RokTypes';
 import { HostError, HostHttp } from '../network/HostHttp';
 import { atomicWriteAsync, leafName, readFile, tempName } from '../store/LocalFiles';
 import { RokTaskPool } from '../concurrent/RokTaskPool';
 import { deriveBackgroundTasksFromRawTail } from './ConversationProtocol';
+import { detectInstaboxCooldown, parseExecutionBoxesState } from './BoxSpeedAuditProtocol';
 import { Fields, argument, fields, flag, idBody, list, messageOf, num, str, strings, timestamp } from './Wire';
 
 function canvasRow(raw: Object): CanvasSummaryItem {
@@ -128,17 +129,20 @@ function viewerPath(url: string): string { return url.replace(/^https?:\/\/[^/]+
 
 export function parseForeverBoxStatusPayload(raw: Object): ForeverBoxStatus {
   const item = fields(raw); const handoff = fields(item['handoff']);
+  const cooldown = detectInstaboxCooldown(item);
   const box = fields(item['box']); const boxId = str(item['boxId'], str(box['id']));
   const boxName = str(item['boxName'], str(box['name'])); const boxKind = str(item['boxKind'], str(box['kind']));
   const mode = str(item['mode']).trim().toLowerCase();
   if (mode === 'none' || boxId === 'none' || boxKind === 'none' || str(item['state']).trim().toLowerCase() === 'no-box') {
     const none: ForeverBoxStatus = { mode: 'none', boxId: 'none', boxKind: 'none', boxName: boxName, state: 'none', available: false,
+      isCooling: cooldown.isCooling, retryAfterSeconds: cooldown.retryAfterSeconds, retryAt: cooldown.retryAt,
       running: false, slot: '', vncUrl: '', localViewerUrl: '', handoffRequestId: '', handoffInstruction: '', error: str(item['error']) };
     return none;
   }
   const url = selectSessionViewerUrl(raw); const path = viewerPath(url); const match = /\/vnc\/([^/?#]+)\//.exec(path);
   const slot = match ? match[1] : /\/vnc(?:_lite)?\.html(?:[?#]|$)/i.test(path) ? 'desktop' : '';
   const value: ForeverBoxStatus = { available: !!slot || flag(item['available']), running: !!slot || flag(item['running']),
+    isCooling: cooldown.isCooling, retryAfterSeconds: cooldown.retryAfterSeconds, retryAt: cooldown.retryAt,
     boxId: boxId, boxName: boxName, boxKind: boxKind, mode: mode || (slot ? 'box' : ''),
     handoffRequestId: str(handoff['requestId']), handoffInstruction: str(handoff['instruction']),
     slot: slot, vncUrl: slot ? url : '', localViewerUrl: '', state: str(item['state'], slot ? 'running' : 'stopped'), error: str(item['error']) };
@@ -340,6 +344,26 @@ export class WorkspaceApi {
   private async liveHandoffId(agentId: string): Promise<string> {
     return str(fields(fields(await this.http.rpc('getForeverBoxStatus', idBody(agentId)))['handoff'])['requestId']);
   }
+  async getExecutionBoxesState(agentId: string): Promise<ExecutionBoxesState> {
+    try {
+      const catalog = await this.http.json('/local/boxes');
+      const bot = agentId && fields(catalog)['available'] !== false ?
+        await this.http.json('/local/bots/' + encodeURIComponent(agentId) + '/box') : null;
+      return parseExecutionBoxesState(catalog, bot, agentId);
+    } catch (error) {
+      if (error instanceof HostError && [404, 405, 501].includes(error.code)) return parseExecutionBoxesState(null, null, agentId);
+      throw error as Error;
+    }
+  }
+
+  async setBotExecutionBox(agentId: string, executionBoxId: string): Promise<ExecutionBoxesState> {
+    if (!agentId) throw new Error('Expected a bot ID');
+    const path = '/local/bots/' + encodeURIComponent(agentId) + '/box';
+    if (!executionBoxId || executionBoxId === 'default') await this.http.json(path, http.RequestMethod.DELETE);
+    else await this.http.json(path, http.RequestMethod.PUT, argument('executionBoxId', executionBoxId));
+    return await this.getExecutionBoxesState(agentId);
+  }
+
   async getForeverBoxViewer(agentId: string, ensureRunning: boolean): Promise<ForeverBoxStatus> {
     try {
       let ensured: ForeverBoxStatus | null = null;
@@ -365,7 +389,9 @@ export class WorkspaceApi {
   private boxFailure(error: Error): ForeverBoxStatus {
     if (!(error instanceof HostError)) throw error;
     const state = error.code === 503 ? 'unavailable' : 'error';
+    const cooldown = detectInstaboxCooldown(error.payload ?? argument('error', error.message));
     const value: ForeverBoxStatus = { available: false, running: false, slot: '', vncUrl: '', localViewerUrl: '', httpCode: error.code,
+      isCooling: cooldown.isCooling, retryAfterSeconds: cooldown.retryAfterSeconds, retryAt: cooldown.retryAt,
       mode: state, state: state, error: messageOf(error) };
     return value;
   }

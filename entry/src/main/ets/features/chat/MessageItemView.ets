@@ -3,9 +3,10 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { curves } from '@kit.ArkUI';
 import { fileUri } from '@kit.CoreFileKit';
 import {
-  AttachmentTextPreview,
   cloneEntry,
+  extractPluginLinksFromText,
   isLocalBundleFileUri,
+  PluginUiLinkRef,
   RokAgentSummary,
   TranscriptAttachment,
   TranscriptCanvasRef,
@@ -19,7 +20,8 @@ import { RokHarmonyEffects } from '../../theme/RokHarmonyEffects';
 import { RokColor } from '../../theme/RokTheme';
 import { RokAttachmentPreviewSheet } from '../../components/common/RokAttachmentPreviewSheet';
 import { RokAvatar } from '../../components/common/RokAvatar';
-import { detectCodeLanguage, extractInlineHtmlBlock } from '../../components/common/RokCodeHighlighter';
+import { RokIcon } from '../../components/common/RokIcon';
+import { detectOfficeDocumentKind, isOoxmlOfficeDocument } from '../../components/common/RokOfficeHtmlRenderer';
 import { RokInlineWebCard } from '../../components/common/RokInlineWebCard';
 import { RokMarkdownPreviewText, RokMarkdownView } from '../../components/markdown/RokMarkdownView';
 import {
@@ -37,7 +39,6 @@ import {
   saveTranscriptAttachmentToSystemFiles,
   stagePreviewBufferToLocalFile
 } from './AttachmentActionHelper';
-import { RokHarmonyShareSession, RokKnockSharePayload } from './RokHarmonyShareController';
 import {
   initialMessageRowWidthVp,
   rememberImageAspectRatio,
@@ -45,10 +46,11 @@ import {
 } from './cards/BubbleImageLayoutHelper';
 import {
   computeMessageAttachmentKey,
-  isMessageHtmlAttachment,
   isMessageImageAttachment,
   MessageAttachmentsGrid
 } from './cards/MessageAttachmentsGrid';
+import { TranscriptDocPreviewController } from './TranscriptDocPreviewController';
+import { MessageActionPopover, sendQuickMessageReaction } from './MessageActionPopover';
 import {
   MessageAutomationRerunList,
   MessageBoxHandoffCard,
@@ -59,10 +61,26 @@ import {
   resolveStructuredCardBadgeText
 } from './cards/MessageInteractiveCards';
 import {
+  isApprovalToolCall,
   MessageActivityTrailCard,
   MessageAutomationEventRow,
-  MessageToolApprovalList
+  MessageToolApprovalList,
+  resolveToolIconName
 } from './cards/MessageToolAndTrailCards';
+import { MessageVoiceCallCard } from './cards/MessageVoiceCallCard';
+import { MessageReactionBadgesRow } from './cards/MessageReactionBadgesRow';
+import {
+  computeThinkingHeaderText,
+  filterApprovalToolCalls,
+  filterThinkingToolCalls,
+  formatThinkingToolLabel,
+  resolveEntrySenderAgent,
+  resolveEntrySenderLabel
+} from './cards/MessageEntryHelpers';
+import {
+  MessageAutomationSuggestionCard,
+  MessagePluginLinkCards
+} from './cards/MessageUpstreamCards';
 
 export {
   exportLocalTempFileToPicker,
@@ -135,6 +153,11 @@ export struct MessageItemView {
   @Event onSelectWidgetOption: (entryId: string, answerText: string) => void = () => {};
   @Event onJumpToEntry: (entryId: string) => void = () => {};
   @Event onContentHeightGrew: () => void = () => {};
+  @Event onQuickReplies: (entry: TranscriptEntry) => void = () => {};
+  @Event onSelectText: (entry: TranscriptEntry) => void = () => {};
+  @Event onEnterSelectMode: (entry: TranscriptEntry) => void = () => {};
+  @Event onDeleteEntry: (entry: TranscriptEntry) => void = () => {};
+  @Event onOpenPluginLink: (ref: PluginUiLinkRef) => void = () => {};
 
   @Local liveEntry: TranscriptEntry = {
     id: '',
@@ -156,6 +179,7 @@ export struct MessageItemView {
     automations: []
   };
   @Local reasoningExpanded: boolean = false;
+  @Local expandedThinkingToolId: string = '';
   @Local rowWidthVp: number = initialMessageRowWidthVp();
   @Local reuseRevealStage: number = 1;
   @Local reuseRevealAnimated: boolean = false;
@@ -167,25 +191,11 @@ export struct MessageItemView {
   @Local submittingForm: boolean = false;
   @Local resolvingApprovalId: string = '';
   @Local resolvingResolution: string = '';
+  @Local actionMenuOpen: boolean = false;
 
   @Local ui: RokUiStateV2 = RokUiStateV2.connect();
   @Local savingAttachmentKey: string = '';
-  @Local docSheetOpen: boolean = false;
-  @Local docSheetLoading: boolean = false;
-  private docSheetOpenedAtMs: number = 0;
-  private docSheetOpenPending: boolean = false;
-  @Local docPdfLocalPath: string = '';
-  @Local activeDocAttachment: TranscriptAttachment | null = null;
-  @Local docPreview: AttachmentTextPreview = {
-    ok: false,
-    kind: 'text',
-    title: '',
-    mimeType: 'text/plain',
-    text: '',
-    sizeBytes: 0,
-    truncated: false,
-    error: ''
-  };
+  @Local private fallbackDocCtrl: TranscriptDocPreviewController = new TranscriptDocPreviewController();
 
   @Local hydratedImages: Map<string, string> = new Map<string, string>();
   @Local hydratedVideos: Map<string, string> = new Map<string, string>();
@@ -194,7 +204,6 @@ export struct MessageItemView {
   @Local failedHydration: Set<string> = new Set<string>();
   @Local imageDecodeFailed: Set<string> = new Set<string>();
   private inFlightHydration: Set<string> = new Set<string>();
-  private readonly docShareSession: RokHarmonyShareSession = new RokHarmonyShareSession();
 
   private readonly store: RokAppStore = RokAppStore.getInstance();
   private subscribedAgentId: string = '';
@@ -260,8 +269,8 @@ export struct MessageItemView {
   }
 
   aboutToRecycle(): void {
-    this.docSheetOpenPending = false;
-    this.docShareSession.unbind();
+    this.actionMenuOpen = false;
+    this.fallbackDocCtrl.close();
     this.reuseRevealSeq += 1;
     this.reuseRevealAnimated = false;
     this.reuseRevealStage = 1;
@@ -269,8 +278,8 @@ export struct MessageItemView {
   }
 
   aboutToDisappear(): void {
-    this.docSheetOpenPending = false;
-    this.docShareSession.unbind();
+    this.actionMenuOpen = false;
+    this.fallbackDocCtrl.close();
     this.reuseRevealSeq += 1;
     this.reuseRevealAnimated = false;
     this.reuseRevealStage = 1;
@@ -278,16 +287,15 @@ export struct MessageItemView {
   }
 
   private resetItemTransientState(): void {
+    this.actionMenuOpen = false;
     this.reasoningExpanded = false;
+    this.expandedThinkingToolId = '';
     this.secretDraftValue = '';
     this.submittingSecret = false;
     this.submittingForm = false;
     this.resolvingApprovalId = '';
     this.resolvingResolution = '';
-    this.docSheetOpenPending = false;
-    this.docSheetOpen = false;
-    this.docShareSession.unbind();
-    this.docPdfLocalPath = '';
+    this.fallbackDocCtrl.close();
     this.hydratedImages.clear();
     this.hydratedVideos.clear();
     this.loadingVideoKeys.clear();
@@ -312,33 +320,6 @@ export struct MessageItemView {
   @Monitor('entry')
   onPropEntryChanged(): void {
     this.syncFromEntryProp();
-  }
-
-  @Monitor('docSheetOpen')
-  onDocSheetVisibilityChanged(): void {
-    if (this.docSheetOpen) {
-      this.docShareSession.bind(async (): Promise<RokKnockSharePayload | null> => {
-        const att = this.activeDocAttachment;
-        if (att === null) {
-          return null;
-        }
-        const localPath = await this.resolveLocalStagingFile(
-          att,
-          '',
-          this.docPreview.ok ? this.docPreview.text : ''
-        );
-        if (localPath.length === 0) {
-          return null;
-        }
-        return {
-          localFilePath: localPath,
-          title: att.name || this.docPreview.title || 'document',
-          mimeType: this.docPreview.mimeType || att.mimeType
-        };
-      });
-    } else {
-      this.docShareSession.unbind();
-    }
   }
 
   @Monitor('ui.onlineSeq')
@@ -531,27 +512,6 @@ export struct MessageItemView {
     );
   }
 
-  private requestOpenDocSheet(): void {
-    this.docSheetOpenedAtMs = Date.now();
-    if (this.docSheetOpen || this.docSheetOpenPending) {
-      return;
-    }
-    this.docSheetOpenPending = true;
-    const commitOpen = (): void => {
-      if (!this.docSheetOpenPending) {
-        return;
-      }
-      this.docSheetOpenPending = false;
-      this.docSheetOpenedAtMs = Date.now();
-      this.docSheetOpen = true;
-    };
-    try {
-      this.getUIContext().postFrameCallback(new ReuseBubbleRevealFrameCallback(commitOpen));
-    } catch {
-      setTimeout(commitOpen, 16);
-    }
-  }
-
   private async openInlineDocumentSheet(
     att: TranscriptAttachment,
     preloadedText: string = '',
@@ -562,91 +522,16 @@ export struct MessageItemView {
       this.onOpenDocSheet(aid, att, this.cur.text, preloadedText, preloadedKind, false);
       return;
     }
-    const resolvedAtt = this.store.resolveTranscriptAttachment(aid, att);
-    this.activeDocAttachment = resolvedAtt;
-    const isHtml = preloadedKind === 'html' || isMessageHtmlAttachment(resolvedAtt);
-    const detectedLang = detectCodeLanguage(resolvedAtt.name || resolvedAtt.path || resolvedAtt.url, resolvedAtt.mimeType);
-    const initialKind = preloadedKind.length > 0
-      ? preloadedKind
-      : (isHtml ? 'html' : (detectedLang.isCode ? 'code' : 'text'));
-
-    if (preloadedText.trim().length > 0) {
-      this.docPreview = {
-        ok: true,
-        kind: initialKind,
-        title: resolvedAtt.name || (isHtml ? 'preview.html' : RBL($r('app.string.document_preview'))),
-        mimeType: isHtml ? 'text/html' : (resolvedAtt.mimeType || 'text/plain'),
-        text: preloadedText,
-        sizeBytes: resolvedAtt.sizeBytes > 0 ? resolvedAtt.sizeBytes : preloadedText.length,
-        truncated: false,
-        error: ''
-      };
-      this.docSheetLoading = false;
-      this.requestOpenDocSheet();
-      return;
-    }
-
-    this.docPreview = {
-      ok: false,
-      kind: initialKind,
-      title: resolvedAtt.name || RBL($r('app.string.document_preview')),
-      mimeType: resolvedAtt.mimeType || 'text/plain',
-      text: '',
-      sizeBytes: resolvedAtt.sizeBytes,
-      truncated: false,
-      error: ''
-    };
-    this.docSheetLoading = true;
-    this.requestOpenDocSheet();
-    try {
-      const res = await this.store.requireCore().readAttachmentTextPreview(aid, resolvedAtt);
-      if (!res.ok && isHtml) {
-        const inlineHtml = extractInlineHtmlBlock(this.cur.text);
-        if (inlineHtml.length > 0) {
-          this.docPreview = {
-            ok: true,
-            kind: 'html',
-            title: resolvedAtt.name || 'index.html',
-            mimeType: 'text/html',
-            text: inlineHtml,
-            sizeBytes: inlineHtml.length,
-            truncated: false,
-            error: ''
-          };
-          return;
-        }
-      }
-      this.docPreview = res;
-    } catch (err) {
-      if (isHtml) {
-        const inlineHtml = extractInlineHtmlBlock(this.cur.text);
-        if (inlineHtml.length > 0) {
-          this.docPreview = {
-            ok: true,
-            kind: 'html',
-            title: resolvedAtt.name || 'index.html',
-            mimeType: 'text/html',
-            text: inlineHtml,
-            sizeBytes: inlineHtml.length,
-            truncated: false,
-            error: ''
-          };
-          return;
-        }
-      }
-      this.docPreview = {
-        ok: false,
-        kind: initialKind,
-        title: resolvedAtt.name || RBL($r('app.string.document_preview')),
-        mimeType: resolvedAtt.mimeType || 'text/plain',
-        text: '',
-        sizeBytes: resolvedAtt.sizeBytes,
-        truncated: false,
-        error: (err as Error).message || RBL($r('app.string.failed_to_read_document'))
-      };
-    } finally {
-      this.docSheetLoading = false;
-    }
+    await this.fallbackDocCtrl.openDocumentOrPdf(
+      this.getAbilityContext(),
+      this.store,
+      aid,
+      att,
+      this.cur.text,
+      preloadedText,
+      preloadedKind,
+      false
+    );
   }
 
   private isPdfAttachment(att: TranscriptAttachment): boolean {
@@ -664,51 +549,34 @@ export struct MessageItemView {
       this.onOpenDocSheet(aid, att, this.cur.text, '', 'pdf', true);
       return;
     }
-    const resolvedAtt = this.store.resolveTranscriptAttachment(aid, att);
-    this.activeDocAttachment = resolvedAtt;
-    this.docPdfLocalPath = '';
-    this.docPreview = {
-      ok: false,
-      kind: 'pdf',
-      title: resolvedAtt.name || 'document.pdf',
-      mimeType: 'application/pdf',
-      text: '',
-      sizeBytes: resolvedAtt.sizeBytes,
-      truncated: false,
-      error: ''
-    };
-    this.docSheetLoading = true;
-    this.requestOpenDocSheet();
-    try {
-      const localPath = await this.resolveLocalStagingFile(resolvedAtt, '', '');
-      if (localPath.length === 0) {
-        throw new Error(RBL($r('app.string.could_not_stage_pdf_file')));
-      }
-      this.docPdfLocalPath = localPath;
-      this.docPreview = {
-        ok: true,
-        kind: 'pdf',
-        title: resolvedAtt.name || 'document.pdf',
-        mimeType: 'application/pdf',
-        text: '',
-        sizeBytes: resolvedAtt.sizeBytes,
-        truncated: false,
-        error: ''
-      };
-    } catch (err) {
-      this.docPreview = {
-        ok: false,
-        kind: 'pdf',
-        title: resolvedAtt.name || 'document.pdf',
-        mimeType: 'application/pdf',
-        text: '',
-        sizeBytes: resolvedAtt.sizeBytes,
-        truncated: false,
-        error: (err as Error).message || RBL($r('app.string.failed_to_load_pdf_document'))
-      };
-    } finally {
-      this.docSheetLoading = false;
+    await this.fallbackDocCtrl.openDocumentOrPdf(
+      this.getAbilityContext(),
+      this.store,
+      aid,
+      att,
+      this.cur.text,
+      '',
+      'pdf',
+      true
+    );
+  }
+
+  private async openInlineOfficeSheet(att: TranscriptAttachment): Promise<void> {
+    const aid = this.effectiveAgentId();
+    if (this.useExternalDocSheet) {
+      this.onOpenDocSheet(aid, att, this.cur.text, '', 'office', false);
+      return;
     }
+    await this.fallbackDocCtrl.openDocumentOrPdf(
+      this.getAbilityContext(),
+      this.store,
+      aid,
+      att,
+      this.cur.text,
+      '',
+      'office',
+      false
+    );
   }
 
   private async previewOrSaveFileAttachment(att: TranscriptAttachment, idx: number): Promise<void> {
@@ -717,8 +585,12 @@ export struct MessageItemView {
       return;
     }
     const probeName = att.name || att.path || (att.url.startsWith('data:') ? '' : att.url);
+    if (!isMessageImageAttachment(att) && detectOfficeDocumentKind(probeName, att.mimeType).length > 0 &&
+      isOoxmlOfficeDocument(probeName, att.mimeType)) {
+      await this.openInlineOfficeSheet(att);
+      return;
+    }
     if (!isMessageImageAttachment(att) && isRichTextPreviewableName(probeName, att.mimeType)) {
-      this.docPdfLocalPath = '';
       await this.openInlineDocumentSheet(att);
       return;
     }
@@ -1067,41 +939,25 @@ export struct MessageItemView {
     return role === 'user';
   }
 
+  private isZhLocale(): boolean {
+    const lang = this.ui.appLanguage === 'system' ? this.ui.systemLanguage : this.ui.appLanguage;
+    return lang.toLowerCase().startsWith('zh') || lang.length === 0;
+  }
+
+  private approvalToolCalls(): Array<TranscriptToolCall> { return filterApprovalToolCalls(this.cur); }
+  private thinkingToolCalls(): Array<TranscriptToolCall> { return filterThinkingToolCalls(this.cur); }
+  private displayThinkingToolLabel(tc: TranscriptToolCall): string { return formatThinkingToolLabel(tc, this.isZhLocale()); }
+  private thinkingHeaderText(): string { return computeThinkingHeaderText(this.cur, this.isZhLocale()); }
+  private toggleThinkingTool(id: string): void { this.expandedThinkingToolId = this.expandedThinkingToolId === id ? '' : id; }
+
   private resolvedSenderAgent(): RokAgentSummary | null {
     void this.ui.agentsRev;
-    if (this.cur.senderAgentId.length > 0) {
-      for (let i = 0; i < this.store.agents.length; i++) {
-        if (this.store.agents[i].id === this.cur.senderAgentId) {
-          return this.store.agents[i];
-        }
-      }
-    }
-    const label = this.cur.senderName.trim();
-    if (label.length > 0) {
-      let matched: RokAgentSummary | null = null;
-      for (let i = 0; i < this.store.agents.length; i++) {
-        const ag = this.store.agents[i];
-        if (!ag.isGroup && ag.name.trim() === label) {
-          if (matched !== null) {
-            return null;
-          }
-          matched = ag;
-        }
-      }
-      return matched;
-    }
-    return null;
+    return resolveEntrySenderAgent(this.cur, this.store.agents);
   }
 
   private resolvedSenderLabel(): string {
     void this.ui.agentsRev;
-    if (this.cur.senderAgentId.length > 0) {
-      const liveName = this.store.findAgentName(this.cur.senderAgentId);
-      if (liveName.length > 0) {
-        return liveName;
-      }
-    }
-    return this.cur.senderName;
+    return resolveEntrySenderLabel(this.cur, (id: string): string => this.store.findAgentName(id));
   }
 
   private copyMessage(): void {
@@ -1114,53 +970,51 @@ export struct MessageItemView {
   @Builder
   private buildDocPreviewSheet() {
     RokAttachmentPreviewSheet({
-      preview: this.docPreview,
-      loading: this.docSheetLoading,
-      pdfLocalPath: this.docPdfLocalPath,
+      preview: this.fallbackDocCtrl.preview,
+      loading: this.fallbackDocCtrl.loading,
+      pdfLocalPath: this.fallbackDocCtrl.pdfLocalPath,
+      copyableText: this.fallbackDocCtrl.officePlainText,
       onOpenSystemPreview: () => {
-        if (this.activeDocAttachment !== null) {
-          const target = this.activeDocAttachment;
-          const inlineText = (this.docPreview.ok && !this.docPreview.truncated) ? this.docPreview.text : '';
-          if (this.docPreview.kind !== 'html') {
-            this.docSheetOpen = false;
-          }
-          void this.openInHarmonySystemPreview(target, '', inlineText);
-        }
+        this.fallbackDocCtrl.openSystemPreview(this.getAbilityContext(), this.getUIContext(), this.store);
       },
       onSaveToFiles: () => {
-        if (this.activeDocAttachment !== null) {
-          const inlineText = (this.docPreview.ok && !this.docPreview.truncated) ? this.docPreview.text : '';
-          void this.saveAttachmentToFiles(this.activeDocAttachment, '', inlineText);
-        }
+        this.fallbackDocCtrl.saveToFiles(this.getAbilityContext(), this.getUIContext(), this.store);
       },
       onClose: () => {
-        this.docSheetOpen = false;
+        this.fallbackDocCtrl.close();
       }
     })
   }
 
+  private handlePopoverAction(actionId: string): void {
+    this.actionMenuOpen = false;
+    if (actionId === 'reply') this.onReply(this.cur);
+    else if (actionId === 'copy') this.copyMessage();
+    else if (actionId === 'selectText') this.onSelectText(this.cur);
+    else if (actionId === 'quickReply') this.onQuickReplies(this.cur);
+    else if (actionId === 'readAloud') this.onReadAloud(this.cur);
+    else if (actionId === 'readPanel') this.onReadAloudPanel(this.cur);
+    else if (actionId === 'multiSelect') this.onEnterSelectMode(this.cur);
+    else if (actionId === 'delete') this.onDeleteEntry(this.cur);
+  }
+
   @Builder
-  private buildMessageContextMenu() {
-    Menu() {
-      MenuItem({ content: RBL($r('app.string.reply_2')) })
-        .onClick(() => this.onReply(this.cur))
-      if (this.cur.text.length > 0) {
-        MenuItem({ content: RBL($r('app.string.copy_text')) })
-          .onClick(() => this.copyMessage())
+  private buildMessageActionPopover() {
+    MessageActionPopover({
+      visible: this.actionMenuOpen,
+      hasText: this.cur.text.length > 0,
+      canQuickReply: !this.cur.streaming && this.cur.text.length > 0 && this.cur.id.length > 0,
+      canReadAloud: !this.isUser() && this.cur.text.length > 0,
+      canReadPanel: !this.isUser() && this.cur.text.length > 0 &&
+        typeof canIUse === 'function' && canIUse('SystemCapability.AI.Component.TextReader'),
+      canDelete: !this.cur.streaming && this.cur.id.length > 0 && !this.cur.isInternalActivity,
+      canReact: !this.cur.streaming && this.cur.id.length > 0 && !this.cur.isInternalActivity,
+      onAction: (actionId: string) => this.handlePopoverAction(actionId),
+      onReact: (glyph: string) => {
+        this.actionMenuOpen = false;
+        void sendQuickMessageReaction(this.getUIContext(), this.store, this.effectiveAgentId(), this.cur.id, glyph);
       }
-      if (!this.isUser() && this.cur.text.length > 0) {
-        MenuItem({ content: RBL($r('app.string.read_aloud')) })
-          .onClick(() => this.onReadAloud(this.cur))
-        if (typeof canIUse === 'function' && canIUse('SystemCapability.AI.Component.TextReader')) {
-          MenuItem({ content: RBL($r('app.string.system_reader_panel')) })
-            .onClick(() => this.onReadAloudPanel(this.cur))
-        }
-      }
-      if (this.cur.timestampMs > 0) {
-        MenuItem({ content: formatShortTime(this.cur.timestampMs) })
-          .enabled(false)
-      }
-    }
+    })
   }
 
   build() {
@@ -1187,6 +1041,25 @@ export struct MessageItemView {
           entry: this.cur,
           maxBubbleWidthVp: this.maxBubbleWidthVp(),
           onTapAutomations: () => this.onOpenSheet('automations')
+        })
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+      .onAreaChange((_oldArea: Area, newArea: Area) => {
+        const w = Number(newArea.width);
+        if (w > 120 && Math.abs(w - this.rowWidthVp) > 1) {
+          this.rowWidthVp = w;
+        }
+      })
+    } else if (this.cur.cardKind === 'voice-call') {
+      Column() {
+        MessageVoiceCallCard({
+          entry: this.cur,
+          agentId: this.effectiveAgentId(),
+          agentName: this.resolvedSenderLabel().length > 0
+            ? this.resolvedSenderLabel()
+            : (this.store.activeAgentSnapshot !== null ? this.store.activeAgentSnapshot.name : 'RokBot'),
+          maxBubbleWidthVp: this.maxBubbleWidthVp()
         })
       }
       .width('100%')
@@ -1250,19 +1123,19 @@ export struct MessageItemView {
             })
           }
 
-          if (!this.isUser() && this.cur.reasoningText.length > 0) {
+          if (!this.isUser() && (this.cur.reasoningText.length > 0 || this.thinkingToolCalls().length > 0)) {
             Column({ space: 6 }) {
               Row({ space: 6 }) {
                 SymbolGlyph($r('sys.symbol.wand_and_stars'))
                   .fontSize(15)
                   .fontColor([this.cur.streaming ? RokColor.blueAccent : RokColor.textSecondary])
                   .symbolEffect(new PulseSymbolEffect(), this.cur.streaming)
-                Text(this.cur.streaming && this.cur.text.length === 0
-                  ? RBL($r('app.string.thinking'))
-                  : RBL($r('app.string.reasoning')))
+                Text(this.thinkingHeaderText())
                   .fontSize(13)
                   .fontWeight(FontWeight.Medium)
                   .fontColor(RokColor.textSecondary)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
                   .layoutWeight(1)
                 SymbolGlyph($r('sys.symbol.chevron_right'))
                   .fontSize(13)
@@ -1279,14 +1152,86 @@ export struct MessageItemView {
               })
 
               if (this.reasoningExpanded || (this.cur.streaming && this.cur.text.length === 0)) {
-                RokMarkdownView({
-                  content: this.cur.reasoningText,
-                  textColor: RokColor.textSecondary,
-                  baseFontSize: 13.5,
-                  maxInnerWidthVp: Math.max(96, this.maxInnerWidthVp() - 20),
-                  onOpenCanvas: (cid: string) => this.onOpenCanvas(cid)
-                })
-                  .transition(RokHarmonyEffects.expandRevealTransition())
+                Column({ space: 6 }) {
+                  if (this.cur.reasoningText.length > 0) {
+                    RokMarkdownView({
+                      content: this.cur.reasoningText,
+                      textColor: RokColor.textSecondary,
+                      baseFontSize: 13.5,
+                      maxInnerWidthVp: Math.max(96, this.maxInnerWidthVp() - 20),
+                      allowTextSelection: false,
+                      onOpenCanvas: (cid: string) => this.onOpenCanvas(cid)
+                    })
+                  }
+                  if (this.thinkingToolCalls().length > 0) {
+                    Column({ space: 5 }) {
+                      Repeat<TranscriptToolCall>(this.thinkingToolCalls())
+                        .each((tcItem: RepeatItem<TranscriptToolCall>) => {
+                          Column({ space: 4 }) {
+                            Row({ space: 6 }) {
+                              RokIcon({
+                                name: resolveToolIconName(tcItem.item.name, tcItem.item.surface ?? ''),
+                                iconSize: 13,
+                                color: tcItem.item.status === 'running'
+                                  ? RokColor.blueAccent
+                                  : (tcItem.item.status === 'failed' ? RokColor.danger : RokColor.textSecondary)
+                              })
+                              Text(this.displayThinkingToolLabel(tcItem.item))
+                                .fontSize(12.5)
+                                .fontColor(tcItem.item.status === 'running' ? RokColor.textPrimary : RokColor.textSecondary)
+                                .maxLines(1)
+                                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                                .layoutWeight(1)
+                              if (tcItem.item.status === 'running') {
+                                LoadingProgress()
+                                  .width(12)
+                                  .height(12)
+                                  .color(RokColor.blueAccent)
+                              } else if (tcItem.item.status === 'failed') {
+                                SymbolGlyph($r('sys.symbol.exclamationmark_circle_fill'))
+                                  .fontSize(12.5)
+                                  .fontColor([RokColor.danger])
+                              } else {
+                                SymbolGlyph($r('sys.symbol.checkmark_circle_fill'))
+                                  .fontSize(12.5)
+                                  .fontColor([RokColor.success])
+                              }
+                            }
+                            .width('100%')
+                            .alignItems(VerticalAlign.Center)
+                            .onClick(() => {
+                              if (tcItem.item.inputJson.length > 0 || tcItem.item.outputText.length > 0) {
+                                this.toggleThinkingTool(tcItem.item.id);
+                              }
+                            })
+
+                            if (this.expandedThinkingToolId === tcItem.item.id &&
+                              (tcItem.item.inputJson.length > 0 || tcItem.item.outputText.length > 0)) {
+                              Text((tcItem.item.inputJson + '\n' + tcItem.item.outputText).trim())
+                                .fontSize(11.5)
+                                .fontFamily('monospace')
+                                .fontColor(RokColor.textSecondary)
+                                .wordBreak(WordBreak.BREAK_ALL)
+                                .maxLines(8)
+                                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                                .width('100%')
+                                .padding({ left: 19 })
+                                .transition(RokHarmonyEffects.inlineCardTransition())
+                            }
+                          }
+                          .width('100%')
+                        })
+                        .key((tc: TranscriptToolCall, idx: number) => tc.id + '_' + tc.status + '_' + String(idx))
+                    }
+                    .width(this.maxInnerWidthVp() - 20)
+                    .padding({ top: this.cur.reasoningText.length > 0 ? 6 : 2 })
+                    .border(this.cur.reasoningText.length > 0
+                      ? { width: { top: 0.5 }, color: RokColor.divider }
+                      : { width: 0 })
+                  }
+                }
+                .alignItems(HorizontalAlign.Start)
+                .transition(RokHarmonyEffects.expandRevealTransition())
               }
             }
             .width(this.maxInnerWidthVp())
@@ -1359,6 +1304,7 @@ export struct MessageItemView {
               isUserBubble: this.isUser(),
               maxInnerWidthVp: this.maxInnerWidthVp(),
               allowHtmlPreview: true,
+              allowTextSelection: false,
               onOpenCanvas: (cid: string) => this.onOpenCanvas(cid),
               onPreviewHtml: (title: string, html: string) => {
                 const syntheticAtt: TranscriptAttachment = {
@@ -1455,10 +1401,10 @@ export struct MessageItemView {
             })
           }
 
-          if (this.cur.toolCalls.length > 0) {
+          if (this.approvalToolCalls().length > 0) {
             MessageToolApprovalList({
               entryId: this.cur.id,
-              toolCalls: this.cur.toolCalls,
+              toolCalls: this.approvalToolCalls(),
               maxInnerWidthVp: this.maxInnerWidthVp(),
               resolvingApprovalId: this.resolvingApprovalId,
               resolvingResolution: this.resolvingResolution,
@@ -1485,12 +1431,28 @@ export struct MessageItemView {
               .key((cv: TranscriptCanvasRef) => cv.canvasId)
           }
 
-          if (this.cur.automations.length > 0) {
+          if (!this.isUser() && this.cur.cardKind === 'automation-suggestion' && this.cur.id.length > 0) {
+            MessageAutomationSuggestionCard({
+              agentId: this.effectiveAgentId(),
+              entryId: this.cur.id,
+              automations: this.cur.automations,
+              fallbackTitle: this.cur.cardTitle ?? '',
+              maxInnerWidthVp: this.maxInnerWidthVp()
+            })
+          } else if (this.cur.automations.length > 0) {
             MessageAutomationRerunList({
               automations: this.cur.automations,
               maxInnerWidthVp: this.maxInnerWidthVp(),
               onOpenAutomations: () => this.onOpenSheet('automations'),
               onRerunAutomation: (automationId: string) => this.onRerunAutomation(automationId)
+            })
+          }
+
+          if (!this.isUser() && extractPluginLinksFromText(this.cur.text).length > 0) {
+            MessagePluginLinkCards({
+              links: extractPluginLinksFromText(this.cur.text),
+              maxInnerWidthVp: this.maxInnerWidthVp(),
+              onOpenPluginLink: (ref: PluginUiLinkRef) => this.onOpenPluginLink(ref)
             })
           }
         }
@@ -1500,33 +1462,71 @@ export struct MessageItemView {
         .backgroundColor(this.isUser() ? RokColor.bubbleUserBg : RokColor.bubbleBotBg)
         .borderRadius(20)
         .clip(true)
-        .bindContextMenu(this.buildMessageContextMenu(), ResponseType.LongPress)
+        .opacity(this.actionMenuOpen ? 0.90 : 1)
+        .scale({ x: this.actionMenuOpen ? 0.97 : 1, y: this.actionMenuOpen ? 0.97 : 1 })
+        .animation({ curve: curves.springMotion(0.28, 0.76) })
+        .bindPopup(this.actionMenuOpen, {
+          builder: this.buildMessageActionPopover(),
+          placement: Placement.Top,
+          enableArrow: true,
+          autoCancel: true,
+          mask: false,
+          radius: 16,
+          popupColor: RokColor.bgElevated,
+          backgroundBlurStyle: BlurStyle.COMPONENT_ULTRA_THICK,
+          shadow: ShadowStyle.OUTER_DEFAULT_SM,
+          transition: RokHarmonyEffects.actionPopoverTransition(this.isUser()),
+          onStateChange: (ev) => {
+            if (!ev.isVisible && this.actionMenuOpen) {
+              this.actionMenuOpen = false;
+            }
+          }
+        })
+        .parallelGesture(
+          LongPressGesture({ duration: 350 })
+            .onAction(() => {
+              RokHarmonyEffects.hapticTap();
+              this.actionMenuOpen = true;
+            })
+        )
+
+        if ((this.cur.reactions ?? []).length > 0) {
+          MessageReactionBadgesRow({
+            reactions: this.cur.reactions ?? [],
+            isUserBubble: this.isUser(),
+            maxBubbleWidthVp: this.maxBubbleWidthVp()
+          })
+            .margin({
+              top: -15,
+              right: this.isUser() ? 6 : 0,
+              left: this.isUser() ? 0 : 8
+            })
+            .zIndex(2)
+        }
       }
       .width('100%')
       .alignItems(this.isUser() ? HorizontalAlign.End : HorizontalAlign.Start)
-      .bindSheet(this.docSheetOpen, this.buildDocPreviewSheet(), {
+      .bindSheet(this.fallbackDocCtrl.open, this.buildDocPreviewSheet(), {
         height: SheetSize.LARGE,
         dragBar: true,
         showClose: false,
         preferType: SheetType.CENTER,
         blurStyle: BlurStyle.COMPONENT_ULTRA_THICK,
         backgroundColor: Color.Transparent,
+        onWillAppear: () => {
+          this.fallbackDocCtrl.onSheetWillAppear(this.getAbilityContext(), this.store);
+        },
         onAppear: () => {
-          this.docSheetOpenedAtMs = Date.now();
+          this.fallbackDocCtrl.onSheetAppear();
         },
         onWillDismiss: (dismissAction: DismissSheetAction) => {
-          if ((dismissAction.reason === DismissReason.TOUCH_OUTSIDE ||
-            dismissAction.reason === DismissReason.SLIDE_DOWN) &&
-            Date.now() - this.docSheetOpenedAtMs < 680) {
-            return;
-          }
-          this.docSheetOpenPending = false;
-          this.docSheetOpen = false;
-          dismissAction.dismiss();
+          this.fallbackDocCtrl.handleWillDismiss(dismissAction);
+        },
+        onWillDisappear: () => {
+          this.fallbackDocCtrl.onSheetWillDisappear();
         },
         onDisappear: () => {
-          this.docSheetOpenPending = false;
-          this.docSheetOpen = false;
+          this.fallbackDocCtrl.onSheetDisappear();
         }
       })
       .opacity(this.reuseRevealStage === 0 ? 0 : 1)

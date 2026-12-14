@@ -1,11 +1,16 @@
 import { bundleManager, common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { fileIo } from '@kit.CoreFileKit';
+import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { connection, http } from '@kit.NetworkKit';
 import { ModelSuggestionApi } from './api/ModelSuggestionApi';
 import { WorkspaceApi } from './api/WorkspaceApi';
+import { TasksProactiveApi } from './api/TasksProactiveApi';
+import { normalizeBotVoicePreference, VoiceOptionsApi } from './api/VoiceOptionsApi';
 import { RokHostApi, setActiveBundleName } from './api/RokHostApi';
-import { argument } from './api/Wire';
+import { ReplyContextTurn, UpstreamApi } from './api/UpstreamApi';
+import { Fields, argument, fields, num } from './api/Wire';
+import { computePingStats, computeSpeedMbps } from './api/BoxSpeedAuditProtocol';
 import { PushBridge } from './media/PushBridge';
 import { SpeechService } from './media/SpeechService';
 import { UpdaterService } from './media/UpdaterService';
@@ -13,9 +18,10 @@ import { VoiceCallManager } from './media/VoiceCallManager';
 import { Endpoint, HostHttp } from './network/HostHttp';
 import { HostPairer } from './network/HostPairer';
 import { NetworkBoostMonitor, NetworkBoostSink } from './network/NetworkBoostMonitor';
-import { parseQrPairPayload } from './network/PairProtocol';
+import { loopbackPort, parseQrPairPayload } from './network/PairProtocol';
 import { RokGatewayClient } from './network/RokGatewayClient';
-import { TailcatManager } from './network/TailcatManager';
+import { hasTailcatRoute, publicFallback, TailcatManager } from './network/TailcatManager';
+import { deriveAccountId } from './store/AccountVaultProtocol';
 import { RokLocalStore } from './store/RokLocalStore';
 import { CoreLogger } from './store/CoreLogger';
 import { clearWidgetSnapshot, readWidgetSnapshotSync, writeWidgetSnapshot } from './store/FormSnapshotBridge';
@@ -25,17 +31,32 @@ import {
   AgentAutomationDraft,
   AgentAutomationItem,
   AgentSkillWorkflowItem,
+  AgentTaskProgressSnapshot,
+  TaskOverviewBotItem,
+  ProactiveBotRuleDraft,
+  ProactiveDefaultsConfig,
+  ProactiveSettingsBundle,
+  ProactiveHistoryItem,
+  ProactiveTriggerResult,
   AppSettingsData,
   AttachmentTextPreview,
   AutoApproveRuleItem,
+  AutoApproveAuditItem,
+  ExecutionBoxesState,
+  ConnectionSpeedtestResult,
   AutomationWebhookCredential,
   BackgroundTaskInfo,
   BotNotificationRule,
+  BotVoicePreference,
+  VoiceCallOptions,
+  VoiceCallRecord,
   BotUsageQuickSummary,
   CanvasShareState,
   CanvasSummaryItem,
   ConnectedComputerItem,
   ConnectionRecord,
+  SavedAccountItem,
+  SidebarSectionItem,
   ConnectorPluginItem,
   CreateGroupDraft,
   CreateGroupResult,
@@ -71,7 +92,22 @@ import {
   UsageDashboardData,
   UserProfileData,
   VaultSecretItem,
-  WidgetSnapshotData
+  WidgetSnapshotData,
+  AutomationSuggestionAcceptResult,
+  BotContextCompactResult,
+  BotContextSnapshot,
+  CanvasPageMetadata,
+  DeletableMessageItem,
+  MessageDeleteResult,
+  PluginMachineSummary,
+  PluginMarketplaceResult,
+  PluginRegistrySource,
+  PluginUiTicketResult,
+  PublishedAppItem,
+  PublishProposalItem,
+  ReplySuggestionsResult,
+  SkillDetailItem,
+  SkillRevisionItem
 } from './types/RokTypes';
 
 function ensureDirectory(path: string): void {
@@ -93,6 +129,7 @@ class HostSession {
     if (!record.token || !record.serverUrl) throw new Error('Not paired with a Host');
     const origin = await this.tunnel.ensure(record);
     if (record !== this.record) throw new Error('Connection replaced');
+    record.activeRouteKind = this.tunnel.routeKind();
     this.httpOrigin = origin.replace(/\/+$/, '');
     const endpoint: Endpoint = { origin: this.httpOrigin, token: record.token, insecure: record.allowInsecure };
     return endpoint;
@@ -112,6 +149,8 @@ export class RokCore implements IRokCoreServices {
   private readonly local: RokLocalStore = new RokLocalStore();
   private readonly models: ModelSuggestionApi;
   private readonly workspace: WorkspaceApi;
+  private readonly tasksProactive: TasksProactiveApi;
+  private readonly upstream: UpstreamApi;
   private readonly host: RokHostApi;
   private readonly session: HostSession;
   private readonly pairer: HostPairer;
@@ -119,6 +158,7 @@ export class RokCore implements IRokCoreServices {
   private readonly push: PushBridge;
   private readonly updater: UpdaterService;
   private readonly voice: VoiceCallManager;
+  private readonly voiceOptions: VoiceOptionsApi;
   private readonly speech: SpeechService;
   private context?: common.Context;
   private viewingChat: string = '';
@@ -136,8 +176,11 @@ export class RokCore implements IRokCoreServices {
     this.http = new HostHttp((): Promise<Endpoint> => session.endpoint());
     this.secure = session.storage;
     this.models = new ModelSuggestionApi(this.http);
+    this.tasksProactive = new TasksProactiveApi(this.http);
     this.workspace = new WorkspaceApi(this.http, (): Promise<string> => session.viewerOrigin());
-    this.host = new RokHostApi(this.http, this.local, this.secure, this.workspace, (): string => session.httpOrigin);
+    this.upstream = new UpstreamApi(this.http, async (): Promise<string> => (await session.endpoint()).origin);
+    this.host = new RokHostApi(this.http, this.local, this.secure, this.workspace, (): string => session.httpOrigin,
+      (): string => deriveAccountId(session.record));
     this.session = session;
     this.pairer = new HostPairer(this.secure, session.tunnel);
     this.gateway = new RokGatewayClient(this.http.endpoint, (): boolean => this.http.inForeground,
@@ -146,7 +189,9 @@ export class RokCore implements IRokCoreServices {
     this.push = new PushBridge(this.secure, this.http);
     this.updater = new UpdaterService(this.secure, this.http);
     this.speech = new SpeechService(this.http, (click: string): void => this.recordDiagnostic('speech', 'readerPanel', click));
-    this.voice = new VoiceCallManager(this.http, this.speech);
+    const loadPreference = (agentId: string): Promise<BotVoicePreference> => this.secure.loadBotVoicePreference(agentId);
+    this.voice = new VoiceCallManager(this.http, this.speech, loadPreference);
+    this.voiceOptions = new VoiceOptionsApi(this.http, this.speech, loadPreference);
   }
 
   init(context: common.Context): Promise<void> {
@@ -173,6 +218,28 @@ export class RokCore implements IRokCoreServices {
       });
     }
     return this.sharedInitialization;
+  }
+
+  async refreshExtensionState(context: common.Context): Promise<void> {
+    await this.initExtension(context);
+    await this.secure.refreshPreferences(context);
+    const latest = await this.secure.loadConnection();
+    const cur = this.session.record;
+    if (
+      latest.token !== cur.token ||
+      latest.serverUrl !== cur.serverUrl ||
+      latest.displayServer !== cur.displayServer ||
+      latest.tailcat !== cur.tailcat ||
+      latest.publicServerUrl !== cur.publicServerUrl ||
+      latest.tailcatLink !== cur.tailcatLink ||
+      latest.preferTailcat !== cur.preferTailcat ||
+      latest.tailcatTarget !== cur.tailcatTarget ||
+      latest.tailcatPort !== cur.tailcatPort ||
+      latest.deviceId !== cur.deviceId
+    ) {
+      this.session.tunnel.stop();
+      await this.replace(latest, true);
+    }
   }
 
   private async open(context: common.Context): Promise<void> {
@@ -229,8 +296,13 @@ export class RokCore implements IRokCoreServices {
 
   private activate(record: ConnectionRecord): void {
     this.session.record = JSON.parse(JSON.stringify(record)) as ConnectionRecord;
+    this.session.tunnel.bindRecord(record);
     this.session.httpOrigin = record.serverUrl.replace(/\/+$/, '');
-    this.local.scope = record.token ? JSON.stringify([record.displayServer || record.serverUrl, record.deviceId]) : '';
+    this.local.scope = this.accountScope(record);
+  }
+
+  private accountScope(record: ConnectionRecord): string {
+    return record.token ? JSON.stringify([record.displayServer || record.publicServerUrl || record.serverUrl, record.deviceId || deriveAccountId(record)]) : '';
   }
 
   private changeConnection<T>(operation: () => Promise<T>): Promise<T> {
@@ -239,7 +311,7 @@ export class RokCore implements IRokCoreServices {
     return result;
   }
 
-  private async replace(record: ConnectionRecord): Promise<void> {
+  private async replace(record: ConnectionRecord, preserveCache: boolean = false): Promise<void> {
     const previous = this.local.scope;
     this.activate(record);
     this.http.closeSessions();
@@ -247,10 +319,11 @@ export class RokCore implements IRokCoreServices {
     this.host.resetHostState();
     this.stopRealtimeStreams();
     this.pairer.stop();
+    this.stopVoicePreviewOrReplay();
     await this.speech.stopSystemReader();
     await this.voice.stop();
     if (previous && previous !== this.local.scope) {
-      if (this.localReady) await this.local.forget(previous);
+      if (this.localReady && !preserveCache) await this.local.forget(previous);
       await this.host.clearDiskMediaAll();
       await this.secure.write('notificationRules', '');
       if (this.context) await clearWidgetSnapshot(this.context);
@@ -260,11 +333,88 @@ export class RokCore implements IRokCoreServices {
 
   loadConnection(): Promise<ConnectionRecord> { return this.secure.loadConnection(); }
 
+  listSavedAccounts(): Promise<Array<SavedAccountItem>> {
+    return this.secure.listSavedAccounts(deriveAccountId(this.session.record));
+  }
+
+  private async activateSavedRecord(record: ConnectionRecord, preserveCache: boolean): Promise<void> {
+    await this.secure.saveConnection(record);
+    this.session.tunnel.stop();
+    await this.replace(record, preserveCache);
+  }
+
+  prepareAddNewAccount(): Promise<void> {
+    return this.changeConnection(async (): Promise<void> => {
+      await this.activateSavedRecord(emptyConnection(this.session.record.clientDeviceId), true);
+    });
+  }
+
+  switchSavedAccount(accountId: string): Promise<ConnectionRecord | null> {
+    return this.changeConnection(async (): Promise<ConnectionRecord | null> => {
+      const target = await this.secure.readSavedAccount(accountId);
+      if (target) await this.activateSavedRecord(target, true);
+      return target;
+    });
+  }
+
+  private async revokeSavedDevice(target: ConnectionRecord, active: boolean): Promise<void> {
+    let temporary: TailcatManager | undefined = undefined;
+    try {
+      let origin = target.publicServerUrl || target.serverUrl;
+      if (hasTailcatRoute(target) && !publicFallback(target)) {
+        if (!active) temporary = new TailcatManager(this.secure, true, loopbackPort(target.serverUrl));
+        origin = await (temporary ?? this.session.tunnel).ensure(target);
+      }
+      const endpoint: Endpoint = { origin: origin, token: target.token, insecure: target.allowInsecure };
+      const client = new HostHttp(async (): Promise<Endpoint> => endpoint);
+      await client.json('/local/device/revoke', http.RequestMethod.POST, undefined, 6000);
+    } catch { this.recordDiagnostic('connection', 'revoke', 'Host revocation could not be confirmed'); }
+    finally { temporary?.stop(); }
+  }
+
+  removeSavedAccount(accountId: string, revokeOnHost: boolean): Promise<boolean> {
+    return this.changeConnection(async (): Promise<boolean> => {
+      const target = await this.secure.readSavedAccount(accountId);
+      const active = accountId === deriveAccountId(this.session.record);
+      if (revokeOnHost && target?.token) await this.revokeSavedDevice(target, active);
+      if (!await this.secure.removeAccount(accountId)) return false;
+      if (active) {
+        let next: ConnectionRecord | null = null;
+        for (const item of await this.secure.listSavedAccounts('')) {
+          next = await this.secure.readSavedAccount(item.accountId);
+          if (next) break;
+        }
+        await this.activateSavedRecord(next ?? emptyConnection(this.session.record.clientDeviceId), false);
+      } else if (target && this.localReady) await this.local.forget(this.accountScope(target));
+      return true;
+    });
+  }
+
+  setPreferTailcat(preferTailcat: boolean): Promise<ConnectionRecord> {
+    return this.changeConnection(async (): Promise<ConnectionRecord> => {
+      const updated = JSON.parse(JSON.stringify(this.session.record)) as ConnectionRecord;
+      updated.preferTailcat = preferTailcat;
+      updated.activeRouteKind = hasTailcatRoute(updated) && (preferTailcat || !publicFallback(updated)) ? 'tailcat' : 'direct';
+      await this.secure.saveConnection(updated);
+      this.session.tunnel.stop(); this.http.closeSessions();
+      this.activate(updated);
+      try {
+        if (updated.token) {
+          try { await this.session.endpoint(); }
+          catch (error) { CoreLogger.warn('RokCore', 'preferred route unavailable', error as Error); }
+          if (updated.activeRouteKind !== this.session.record.activeRouteKind) {
+            updated.activeRouteKind = this.session.record.activeRouteKind;
+            await this.secure.saveConnection(updated);
+          }
+        }
+        return updated;
+      } finally { this.reconnectRealtimeStreams(0); }
+    });
+  }
+
   saveConnection(record: ConnectionRecord): Promise<void> {
     return this.changeConnection(async (): Promise<void> => {
-      await this.secure.saveConnection(record);
-      this.session.tunnel.stop();
-      await this.replace(record);
+      await this.activateSavedRecord(record, true);
     });
   }
 
@@ -275,7 +425,7 @@ export class RokCore implements IRokCoreServices {
         try { await this.http.json('/local/device/revoke', http.RequestMethod.POST, undefined, 10000); }
         catch { this.recordDiagnostic('connection', 'revoke', 'Host revocation could not be confirmed'); }
       }
-      await this.secure.write('connection', '');
+      if (!record.token || !await this.secure.removeAccount(deriveAccountId(record))) await this.secure.write('connection', '');
       this.session.tunnel.stop();
       await this.replace(emptyConnection(record.clientDeviceId));
     });
@@ -294,7 +444,7 @@ export class RokCore implements IRokCoreServices {
     allowInsecure: boolean, username?: string): Promise<PairResult> {
     return this.changeConnection(async (): Promise<PairResult> => {
       const result = await this.pairer.pair(rawAddress, secret, useAdminPassword, deviceName, allowInsecure, username);
-      if (result.ok && result.record) await this.replace(result.record);
+      if (result.ok && result.record) await this.replace(result.record, true);
       return result;
     });
   }
@@ -353,6 +503,7 @@ export class RokCore implements IRokCoreServices {
   }
 
   startVoiceCall(context: common.UIAbilityContext, agentId: string, callbacks: VoiceSessionCallbacks): Promise<boolean> {
+    this.stopVoicePreviewOrReplay();
     return this.voice.start(context, agentId, callbacks);
   }
   stopVoiceCall(): Promise<void> { return this.voice.stop(); }
@@ -361,6 +512,25 @@ export class RokCore implements IRokCoreServices {
   setVoiceSpeakerOn(speakerOn: boolean): void { this.voice.setSpeakerOn(speakerOn); }
   isVoiceSpeakerOn(): boolean { return this.voice.isSpeakerOn(); }
   isVoiceRunning(): boolean { return this.voice.isRunning(); }
+  getVoiceOptions(): Promise<VoiceCallOptions> { return this.voiceOptions.getVoiceOptions(); }
+  loadBotVoicePreference(agentId: string): Promise<BotVoicePreference> { return this.secure.loadBotVoicePreference(agentId); }
+  async saveBotVoicePreference(agentId: string, preference: BotVoicePreference): Promise<boolean> {
+    const norm = normalizeBotVoicePreference(preference);
+    await this.secure.saveBotVoicePreferenceLocal(agentId, norm);
+    this.voice.setLiveVoicePreference(agentId, norm);
+    return this.voiceOptions.applyPreference(agentId, norm);
+  }
+  previewVoiceSample(agentId: string, sampleText: string, preference: BotVoicePreference): Promise<boolean> {
+    return this.voiceOptions.play(agentId, 'assistant', sampleText, this.context?.cacheDir ?? '', preference);
+  }
+  replayVoiceCallTurn(agentId: string, speaker: string, text: string): Promise<boolean> {
+    return this.voiceOptions.play(agentId, speaker, text, this.context?.cacheDir ?? '');
+  }
+  stopVoicePreviewOrReplay(): void { this.voiceOptions.stopVoicePreviewOrReplay(); }
+  isVoicePreviewOrReplayActive(): boolean { return this.voiceOptions.isVoicePreviewOrReplayActive(); }
+  getVoiceCallRecord(agentId: string, callId: string): Promise<VoiceCallRecord | null> {
+    return this.voiceOptions.getVoiceCallRecord(agentId, callId);
+  }
   transcribeAudioFile(audioFilePath: string): Promise<string> { return this.speech.transcribeAudioFile(audioFilePath); }
   readAloudWithSystemPanel(entryId: string, title: string, author: string, text: string): Promise<boolean> {
     return this.speech.readAloudWithSystemPanel(entryId, title, author, text);
@@ -386,6 +556,8 @@ export class RokCore implements IRokCoreServices {
   getLocalStatus(): Promise<HostLocalStatus> {
     return this.host.getLocalStatus();
   }
+  getSidebarSections(): Promise<Array<SidebarSectionItem>> { return this.host.getSidebarSections(); }
+  saveSidebarSections(sections: Array<SidebarSectionItem>): Promise<boolean> { return this.host.saveSidebarSections(sections); }
   listAgents(): Promise<Array<RokAgentSummary>> {
     return this.host.listAgents();
   }
@@ -424,6 +596,9 @@ export class RokCore implements IRokCoreServices {
   }
   listAutoApproveRules(): Promise<Array<AutoApproveRuleItem>> {
     return this.workspace.listAutoApproveRules();
+  }
+  listAutoApproveAudit(limit: number): Promise<Array<AutoApproveAuditItem>> {
+    return this.host.listAutoApproveAudit(limit);
   }
   saveAutoApproveRule(ruleText: string): Promise<boolean> {
     return this.workspace.saveAutoApproveRule(ruleText);
@@ -501,6 +676,7 @@ export class RokCore implements IRokCoreServices {
   getModelConfig(): Promise<ModelConfigState> {
     return this.models.getModelConfig();
   }
+  forceReloadModelConfig(adminPassword: string = ''): Promise<ModelSaveResult> { return this.models.forceReloadModelConfig(adminPassword); }
   saveModelConfig(state: ModelConfigState, adminPassword: string): Promise<ModelSaveResult> {
     return this.models.saveModelConfig(state, adminPassword);
   }
@@ -540,6 +716,33 @@ export class RokCore implements IRokCoreServices {
   sendSuggestionFeedback(agentId: string, text: string, source: string, action: string, shown?: Array<string>): Promise<void> {
     return this.models.sendSuggestionFeedback(agentId, text, source, action, shown);
   }
+  getTasksOverview(): Promise<Array<TaskOverviewBotItem>> {
+    return this.tasksProactive.getTasksOverview();
+  }
+  getAgentTaskProgress(agentId: string, history: boolean = false): Promise<AgentTaskProgressSnapshot | null> {
+    return this.tasksProactive.getAgentTaskProgress(agentId, history);
+  }
+  mutateAgentTask(agentId: string, op: string, key: string, status: string, title: string, notes?: string): Promise<AgentTaskProgressSnapshot | null> {
+    return this.tasksProactive.mutateAgentTask(agentId, op, key, status, title, notes);
+  }
+  nudgeAgentTask(agentId: string, kind: string, workId?: string): Promise<AgentTaskProgressSnapshot | null> {
+    return this.tasksProactive.nudgeAgentTask(agentId, kind, workId);
+  }
+  getProactiveSettings(): Promise<ProactiveSettingsBundle> {
+    return this.tasksProactive.getProactiveSettings();
+  }
+  saveProactiveDefaults(bundle: ProactiveSettingsBundle, defaults: ProactiveDefaultsConfig): Promise<ProactiveSettingsBundle> {
+    return this.tasksProactive.saveProactiveDefaults(bundle, defaults);
+  }
+  saveBotProactiveRule(bundle: ProactiveSettingsBundle, agentId: string, rule: ProactiveBotRuleDraft): Promise<ProactiveSettingsBundle> {
+    return this.tasksProactive.saveBotProactiveRule(bundle, agentId, rule);
+  }
+  getProactiveHistory(agentId: string, limit: number): Promise<Array<ProactiveHistoryItem>> {
+    return this.tasksProactive.getProactiveHistory(agentId, limit);
+  }
+  triggerProactiveTest(agentId: string, hint?: string): Promise<ProactiveTriggerResult> {
+    return this.tasksProactive.triggerProactiveTest(agentId, hint);
+  }
   listLibraryFiles(agentId: string): Promise<Array<LibraryFileItem>> {
     return this.workspace.listLibraryFiles(agentId);
   }
@@ -569,6 +772,12 @@ export class RokCore implements IRokCoreServices {
   }
   getForeverBoxViewer(agentId: string, ensureRunning: boolean): Promise<ForeverBoxStatus> {
     return this.workspace.getForeverBoxViewer(agentId, ensureRunning);
+  }
+  getExecutionBoxesState(agentId: string): Promise<ExecutionBoxesState> {
+    return this.workspace.getExecutionBoxesState(agentId);
+  }
+  setBotExecutionBox(agentId: string, executionBoxId: string): Promise<ExecutionBoxesState> {
+    return this.workspace.setBotExecutionBox(agentId, executionBoxId);
   }
   completeBoxHandoff(agentId: string, requestId: string): Promise<boolean> {
     return this.workspace.completeBoxHandoff(agentId, requestId);
@@ -618,8 +827,8 @@ export class RokCore implements IRokCoreServices {
   getAutomationWebhookCredential(agentId: string, automationId: string): Promise<AutomationWebhookCredential> {
     return this.workspace.getAutomationWebhookCredential(agentId, automationId);
   }
-  getUsageDashboard(period: string): Promise<UsageDashboardData> {
-    return this.host.getUsageDashboard(period);
+  getUsageDashboard(period: string, scope?: string): Promise<UsageDashboardData> {
+    return this.host.getUsageDashboard(period, scope);
   }
   getBotUsageQuickSummary(agentId: string): Promise<BotUsageQuickSummary> {
     return this.workspace.getBotUsageQuickSummary(agentId);
@@ -646,12 +855,129 @@ export class RokCore implements IRokCoreServices {
     return this.host.sendQuickIntentMessage(agentId, text, attachmentPaths, attachmentNames);
   }
 
+  async runConnectionSpeedtest(onProgress?: (state: ConnectionSpeedtestResult) => void): Promise<ConnectionSpeedtestResult> {
+    const samples: Array<number> = [];
+    let downloadMbps = 0;
+    let uploadMbps = 0;
+    const report = (phase: string, percent: number): ConnectionSpeedtestResult => {
+      const ping = computePingStats(samples);
+      const state: ConnectionSpeedtestResult = { phase: phase, progressPercent: percent, pingMs: ping.pingMs,
+        jitterMs: ping.jitterMs, downloadMbps: downloadMbps, uploadMbps: uploadMbps, routeLabel: this.session.tunnel.routeKind(),
+        testedAtMs: Date.now(), error: '' };
+      onProgress?.(state);
+      return state;
+    };
+    report('ping', 10);
+    for (let probe = 0; probe < 4; probe++) {
+      const start = Date.now();
+      await this.http.json('/local/speedtest/ping');
+      samples.push(Math.max(0, Date.now() - start));
+      report('ping', 15 + probe * 5);
+    }
+    report('download', 40);
+    const downloadStart = Date.now();
+    const downloaded = await this.http.getBinary('/local/speedtest/download?bytes=2097152');
+    downloadMbps = computeSpeedMbps(downloaded.byteLength, Date.now() - downloadStart);
+    report('download', 70);
+
+    report('upload', 75);
+    const upload = new ArrayBuffer(1048576);
+    const bytes = new Uint8Array(upload);
+    const tile = cryptoFramework.createRandom().generateRandomSync(4096).data;
+    for (let offset = 0; offset < bytes.length; offset += tile.length) bytes.set(tile, offset);
+    const uploadStart = Date.now();
+    const reply = fields(await this.http.postBinaryJson('/local/speedtest/upload', upload));
+    const serverMs = num(reply['ms']);
+    uploadMbps = computeSpeedMbps(num(reply['bytes']), serverMs > 0 ? serverMs : Date.now() - uploadStart);
+    report('upload', 95);
+    return report('done', 100);
+  }
+
   recordDiagnostic(category: string, name: string, detail: string): void {
     if (this.localReady) this.local.recordDiagnostic(category, name, detail);
     else CoreLogger.warn(category, name, detail);
   }
   listDiagnostics(): Promise<Array<DiagnosticEventItem>> { return this.local.listDiagnostics(); }
   async exportDiagnosticsJson(): Promise<string> { return JSON.stringify(await this.listDiagnostics()); }
+
+  // -------------------- Upstream v2026.12.07 - v2026.12.13.3 Delegation --------------------
+
+  getContextOverview(): Promise<Array<BotContextSnapshot>> { return this.upstream.getContextOverview(); }
+  getBotContextSnapshot(agentId: string, includeItems: boolean = true, category: string = 'all'): Promise<BotContextSnapshot> {
+    return this.upstream.getBotContextSnapshot(agentId, includeItems, category);
+  }
+  forceCompactBotContext(agentId: string, force: boolean = true): Promise<BotContextCompactResult> {
+    return this.upstream.forceCompactBotContext(agentId, force);
+  }
+  listDeletableMessages(agentId: string, limit: number = 200): Promise<Array<DeletableMessageItem>> {
+    return this.upstream.listDeletableMessages(agentId, limit);
+  }
+  deleteTranscriptMessages(agentId: string, entryIds: Array<string>): Promise<MessageDeleteResult> {
+    return this.upstream.deleteTranscriptMessages(agentId, entryIds);
+  }
+  listDesktopPlugins(): Promise<Array<PluginMachineSummary>> { return this.upstream.listDesktopPlugins(); }
+  searchPluginMarketplace(query: string = '', category: string = 'all', source: string = 'all'): Promise<PluginMarketplaceResult> {
+    return this.upstream.searchPluginMarketplace(query, category, source);
+  }
+  listPluginRegistries(): Promise<Array<PluginRegistrySource>> { return this.upstream.listPluginRegistries(); }
+  addPluginRegistry(registryUrl: string, name: string = ''): Promise<Array<PluginRegistrySource>> {
+    return this.upstream.addPluginRegistry(registryUrl, name);
+  }
+  removePluginRegistry(registryUrl: string): Promise<Array<PluginRegistrySource>> {
+    return this.upstream.removePluginRegistry(registryUrl);
+  }
+  installMarketplacePlugin(pluginId: string, machineId: string = '', registryUrl: string = ''): Promise<boolean> {
+    return this.upstream.installMarketplacePlugin(pluginId, machineId, registryUrl);
+  }
+  uninstallMarketplacePlugin(pluginId: string, machineId: string = ''): Promise<boolean> {
+    return this.upstream.uninstallMarketplacePlugin(pluginId, machineId);
+  }
+  toggleMarketplacePlugin(pluginId: string, enabled: boolean, machineId: string = ''): Promise<boolean> {
+    return this.upstream.toggleMarketplacePlugin(pluginId, enabled, machineId);
+  }
+  issuePluginUiTicket(pluginId: string): Promise<PluginUiTicketResult> { return this.upstream.issuePluginUiTicket(pluginId); }
+  sendPluginCommand(machineId: string, pluginId: string, command: string, args?: Fields): Promise<Object> {
+    return this.upstream.sendPluginCommand(machineId, pluginId, command, args);
+  }
+  suggestMessageReplies(agentId: string, subjectText: string, subjectRole: string, context: Array<ReplyContextTurn>): Promise<ReplySuggestionsResult> {
+    return this.upstream.suggestMessageReplies(agentId, subjectText, subjectRole, context);
+  }
+  acceptAutomationSuggestion(agentId: string, entryId: string): Promise<AutomationSuggestionAcceptResult> {
+    return this.upstream.acceptAutomationSuggestion(agentId, entryId);
+  }
+  sendMessageReaction(agentId: string, entryId: string, emoji: string): Promise<boolean> {
+    return this.upstream.sendMessageReaction(agentId, entryId, emoji);
+  }
+  searchTranscriptsFullHistory(query: string, agentId: string = '', beforeSeq: number = 0): Promise<SearchResultBundle> {
+    return this.upstream.searchTranscriptsFullHistory(query, agentId, beforeSeq);
+  }
+  listAgentSkillsDetail(agentId: string): Promise<Array<SkillDetailItem>> { return this.upstream.listAgentSkillsDetail(agentId); }
+  addAgentSkill(agentId: string, name: string, description: string, content: string): Promise<boolean> {
+    return this.upstream.addAgentSkill(agentId, name, description, content);
+  }
+  updateAgentSkill(agentId: string, name: string, description: string, content: string): Promise<boolean> {
+    return this.upstream.updateAgentSkill(agentId, name, description, content);
+  }
+  removeAgentSkill(agentId: string, name: string): Promise<boolean> {
+    return this.upstream.removeAgentSkill(agentId, name);
+  }
+  listSkillRevisions(agentId: string, skillName: string): Promise<Array<SkillRevisionItem>> {
+    return this.upstream.listSkillRevisions(agentId, skillName);
+  }
+  revertAgentSkill(agentId: string, skillName: string, revisionId: string): Promise<boolean> {
+    return this.upstream.revertAgentSkill(agentId, skillName, revisionId);
+  }
+  getCanvasPageMetadata(canvasId: string): Promise<CanvasPageMetadata> { return this.upstream.getCanvasPageMetadata(canvasId); }
+  setCanvasPageSlug(canvasId: string, slug: string): Promise<CanvasPageMetadata> { return this.upstream.setCanvasPageSlug(canvasId, slug); }
+  listPublishedApps(bcId: string = ''): Promise<Array<PublishedAppItem>> { return this.upstream.listPublishedApps(bcId); }
+  updatePublishedApp(slug: string, visibility: string, newSlug: string = ''): Promise<boolean> {
+    return this.upstream.updatePublishedApp(slug, visibility, newSlug);
+  }
+  listPublishProposals(bcId: string = ''): Promise<Array<PublishProposalItem>> { return this.upstream.listPublishProposals(bcId); }
+  confirmPublishProposal(proposalId: string, slug: string, visibility: string): Promise<boolean> {
+    return this.upstream.confirmPublishProposal(proposalId, slug, visibility);
+  }
+  dismissPublishProposal(proposalId: string): Promise<boolean> { return this.upstream.dismissPublishProposal(proposalId); }
 }
 
 let instance: IRokCoreServices | undefined;

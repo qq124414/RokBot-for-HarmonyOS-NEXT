@@ -31,5 +31,18 @@ jobs:
           node-version: '22'
           package-manager-cache: false
 
+      - name: Verify host-patch shell & Node scripts
+        run: |
+          bash -n host-patch/install.sh
+          bash -n host-patch/pack.sh
+          node --check host-patch/patch-host.mjs
+          node --check host-patch/overlay/server/vault.mjs
+          node --check host-patch/overlay/server/harmony-routes.mjs
+          node --check host-patch/overlay/server/harmony-push.mjs
+          node --check host-patch/overlay/server/harmony-updates.mjs
+          node --check host-patch/overlay/server/public/harmony-admin.js
+          node --check host-patch/overlay/runtime/workspace-attachments.mjs
+          node --check host-patch/overlay/runtime/run-ledger.mjs
+
       - name: Run protocol and architecture parity tests
         run: node --test "tests/*.test.mjs"

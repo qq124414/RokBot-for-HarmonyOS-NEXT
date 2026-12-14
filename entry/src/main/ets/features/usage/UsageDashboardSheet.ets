@@ -1,12 +1,19 @@
-import { curves } from '@kit.ArkUI';
+import { SubHeaderV2, SubHeaderV2Title, curves } from '@kit.ArkUI';
 import { UsageBreakdownRow, UsageDailyPoint, UsageDashboardData } from '@rokbot/core';
 import { RokAppStore } from '../../state/RokAppStore';
+import {
+  formatThroughputTps,
+  formatTtftDuration
+} from '../../state/RokAccountAndPermissionStore';
 import { RokRouteDestination, RokWorkspaceController } from '../../state/RokWorkspaceController';
 import { RokUiStateV2 } from '../../state/RokUiStateV2';
 import { formatCompactTokens, RBL } from '../../theme/RokLocalize';
+import { RokHarmonyEffects } from '../../theme/RokHarmonyEffects';
 import { RokColor } from '../../theme/RokTheme';
+import { RokBotAvatar } from '../../components/common/RokBotComponents';
 import { RokSegmentControl, RokSegmentItem } from '../../components/common/RokSegmentControl';
 import { RokPageHeader } from '../../components/common/RokPageHeader';
+import { RokCircleIconButton, RokEmptyStateCard } from '../../components/common/RokSurfaceKit';
 
 @Builder
 export function UsageDashboardRouteBuilder(): void {
@@ -24,6 +31,7 @@ export struct UsageDashboardSheet {
   @Local private ui: RokUiStateV2 = RokUiStateV2.connect();
 
   @Local period: string = 'today';
+  @Local usageScope: string = 'self'; // 'self' | 'all'
   @Local loading: boolean = true;
   @Local loadError: string = '';
   @Local selectedBarIndex: number = -1;
@@ -81,13 +89,24 @@ export struct UsageDashboardSheet {
     return maxVal;
   }
 
-  private async reloadUsage(nextPeriod: string): Promise<void> {
+  private scopeSegments(): Array<RokSegmentItem> {
+    return [
+      { id: 'self', label: RBL($r('app.string.mt_usage_scope_self')) },
+      { id: 'all', label: RBL($r('app.string.mt_usage_scope_all')) }
+    ];
+  }
+
+  private async reloadUsage(nextPeriod: string, nextScope: string = this.usageScope): Promise<void> {
     this.period = nextPeriod;
+    this.usageScope = nextScope;
     this.selectedBarIndex = -1;
     this.loading = true;
     this.loadError = '';
     try {
-      this.data = await this.store.requireCore().getUsageDashboard(nextPeriod);
+      this.data = await this.store.requireCore().getUsageDashboard(nextPeriod, nextScope);
+      if (this.data.scope === 'all' || this.data.scope === 'self') {
+        this.usageScope = this.data.scope;
+      }
     } catch (err) {
       this.loadError = (err as Error).message || RBL($r('app.string.could_not_load_usage_statistics'));
     } finally {
@@ -113,25 +132,55 @@ export struct UsageDashboardSheet {
       Text(formatCompactTokens(pt.totalTokens) + ' tokens | ' + String(pt.requests) + RBL($r('app.string.reqs')))
         .fontSize(11.5)
         .fontColor(RokColor.textSecondary)
+      if ((pt.outputTokensPerSec ?? 0) > 0) {
+        Text(formatThroughputTps(pt.outputTokensPerSec ?? 0))
+          .fontSize(11)
+          .fontColor(RokColor.blueAccent)
+      }
     }
     .padding({ left: 10, right: 10, top: 7, bottom: 7 })
   }
 
   build() {
     Column({ space: 12 }) {
-      RokPageHeader({ title: RBL($r('app.string.usage_dashboard')), onBack: () => this.onClose() })
+      RokPageHeader({ title: RBL($r('app.string.usage_dashboard')), onBack: () => this.onClose() }) {
+        RokCircleIconButton({
+          iconName: 'refresh',
+          buttonSize: 36,
+          iconSize: 16,
+          loading: this.loading,
+          onTap: () => {
+            void this.reloadUsage(this.period);
+          }
+        })
+      }
 
       Row() {
         RokSegmentControl({
           items: this.periodSegments(),
           selectedId: this.period,
           onChange: (id: string) => {
-            void this.reloadUsage(id);
+            void this.reloadUsage(id, this.usageScope);
           }
         })
       }
       .width('100%')
       .padding({ left: 20, right: 20 })
+
+      if (this.data.canViewAllUsers === true) {
+        Row() {
+          RokSegmentControl({
+            items: this.scopeSegments(),
+            selectedId: this.usageScope,
+            onChange: (id: string) => {
+              void this.reloadUsage(this.period, id);
+            }
+          })
+        }
+        .width('100%')
+        .padding({ left: 20, right: 20 })
+        .transition(RokHarmonyEffects.inlineCardTransition())
+      }
 
       if (this.loading) {
         Column() {
@@ -184,6 +233,54 @@ export struct UsageDashboardSheet {
             }
             .width('100%')
 
+            // Upstream 1.7.x Latency & Throughput Row: Avg TTFT + Decode-Only tok/s
+            Row({ space: 10 }) {
+              Column({ space: 4 }) {
+                Text(RBL($r('app.string.b3_usage_ttft_label')))
+                  .fontSize(12)
+                  .fontColor(RokColor.textSecondary)
+                Text(formatTtftDuration(this.data.avgTtftMs ?? 0))
+                  .fontSize(19)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor(RokColor.textPrimary)
+                  .contentTransition(new NumericTextTransition({ flipDirection: FlipDirection.DOWN }))
+                if ((this.data.p50TtftMs ?? 0) > 0) {
+                  Text(RBL($r('app.string.b3_usage_p50_fmt'), formatTtftDuration(this.data.p50TtftMs ?? 0)))
+                    .fontSize(11)
+                    .fontColor(RokColor.textTertiary)
+                }
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+              .padding(14)
+              .backgroundColor(RokColor.cardBg)
+              .borderRadius(16)
+              .border({ width: 1, color: RokColor.cardBorder })
+
+              Column({ space: 4 }) {
+                Text(RBL($r('app.string.b3_usage_tps_label')))
+                  .fontSize(12)
+                  .fontColor(RokColor.textSecondary)
+                Text(formatThroughputTps(this.data.outputTokensPerSec ?? 0))
+                  .fontSize(19)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor(RokColor.textPrimary)
+                  .contentTransition(new NumericTextTransition({ flipDirection: FlipDirection.DOWN }))
+                Text(RBL($r('app.string.b3_usage_decode_only_hint')))
+                  .fontSize(11)
+                  .fontColor(RokColor.textTertiary)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+              .padding(14)
+              .backgroundColor(RokColor.cardBg)
+              .borderRadius(16)
+              .border({ width: 1, color: RokColor.cardBorder })
+            }
+            .width('100%')
+
             // Declarative Spring-Animated Interactive Bar Chart (replaces Canvas + setTimeout)
             Column({ space: 8 }) {
               Row() {
@@ -203,30 +300,19 @@ export struct UsageDashboardSheet {
               .width('100%')
 
               if (this.loadError.length > 0) {
-                Column({ space: 8 }) {
-                  Text(this.loadError)
-                    .fontSize(12.5)
-                    .fontColor(RokColor.danger)
-                    .textAlign(TextAlign.Center)
-                  Button(RBL($r('app.string.retry_2')))
-                    .height(32)
-                    .fontSize(12)
-                    .fontColor(RokColor.textPrimary)
-                    .backgroundColor(RokColor.inputBg)
-                    .onClick(() => { void this.reloadUsage(this.period); })
-                }
-                .width('100%')
-                .height(140)
-                .justifyContent(FlexAlign.Center)
+                RokEmptyStateCard({
+                  iconName: 'alert',
+                  iconColor: RokColor.danger,
+                  title: this.loadError,
+                  actionLabel: RBL($r('app.string.retry_2')),
+                  onAction: () => { void this.reloadUsage(this.period); }
+                })
               } else if (this.data.dailySeries.length === 0) {
-                Column() {
-                  Text(RBL($r('app.string.no_usage_activity_in_this_range')))
-                    .fontSize(12.5)
-                    .fontColor(RokColor.textTertiary)
-                }
-                .width('100%')
-                .height(140)
-                .justifyContent(FlexAlign.Center)
+                RokEmptyStateCard({
+                  iconName: 'chart',
+                  iconColor: RokColor.textTertiary,
+                  title: RBL($r('app.string.no_usage_activity_in_this_range'))
+                })
               } else {
                 Column({ space: 6 }) {
                   Row({ space: 4 }) {
@@ -299,27 +385,34 @@ export struct UsageDashboardSheet {
             // Breakdown by Model
             if (this.data.byModel.length > 0) {
               Column({ space: 8 }) {
-                Text(RBL($r('app.string.by_model')))
-                  .fontSize(13)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(RokColor.textSecondary)
+                SubHeaderV2({ title: new SubHeaderV2Title({ primaryTitle: RBL($r('app.string.by_model')) }) })
 
                 Repeat<UsageBreakdownRow>(this.data.byModel)
                   .each((ri: RepeatItem<UsageBreakdownRow>) => {
-                    Row() {
-                      Text(ri.item.label)
-                        .fontSize(14)
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(RokColor.textPrimary)
-                        .layoutWeight(1)
-                        .maxLines(1)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      Text(formatCompactTokens(ri.item.totalTokens) + ' · ' + String(ri.item.requests) + RBL($r('app.string.req')))
-                        .fontSize(12)
-                        .fontColor(RokColor.textSecondary)
+                    Column() {
+                      Row({ space: 10 }) {
+                        Text(ri.item.label)
+                          .fontSize(14)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(RokColor.textPrimary)
+                          .layoutWeight(1)
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        Text(
+                          formatCompactTokens(ri.item.totalTokens) + ' · ' +
+                          String(ri.item.requests) + RBL($r('app.string.req')) +
+                          ((ri.item.outputTokensPerSec ?? 0) > 0 ? (' · ' + formatThroughputTps(ri.item.outputTokensPerSec ?? 0)) : '')
+                        )
+                          .fontSize(12)
+                          .fontColor(RokColor.textSecondary)
+                      }
+                      .width('100%')
+                      .padding({ top: 7, bottom: 7 })
+                      if (ri.index < this.data.byModel.length - 1) {
+                        Divider().color(RokColor.divider).strokeWidth(0.5)
+                      }
                     }
                     .width('100%')
-                    .padding({ top: 6, bottom: 6 })
                   })
                   .key((row: UsageBreakdownRow) => 'm_' + row.key)
               }
@@ -329,32 +422,48 @@ export struct UsageDashboardSheet {
               .backgroundColor(RokColor.cardBg)
               .borderRadius(18)
               .border({ width: 1, color: RokColor.cardBorder })
+              .transition(RokHarmonyEffects.inlineCardTransition())
             }
 
-            // Breakdown by Bot
+            // Breakdown by Bot (with real RokBotAvatar instead of text-only rows)
             if (this.data.byAgent.length > 0) {
               Column({ space: 8 }) {
-                Text(RBL($r('app.string.by_bot')))
-                  .fontSize(13)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(RokColor.textSecondary)
+                SubHeaderV2({ title: new SubHeaderV2Title({ primaryTitle: RBL($r('app.string.by_bot')) }) })
 
                 Repeat<UsageBreakdownRow>(this.data.byAgent)
                   .each((ri: RepeatItem<UsageBreakdownRow>) => {
-                    Row() {
-                      Text(ri.item.label)
-                        .fontSize(14)
-                        .fontWeight(FontWeight.Medium)
-                        .fontColor(RokColor.textPrimary)
-                        .layoutWeight(1)
-                        .maxLines(1)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      Text(formatCompactTokens(ri.item.totalTokens) + ' · ' + String(ri.item.requests) + RBL($r('app.string.req')))
-                        .fontSize(12)
-                        .fontColor(RokColor.textSecondary)
+                    Column() {
+                      Row({ space: 10 }) {
+                        RokBotAvatar({
+                          agentId: ri.item.key,
+                          fallbackName: ri.item.label,
+                          avatarSize: 28,
+                          animate: false,
+                          hideStatusBadge: true
+                        })
+                        Text(ri.item.label)
+                          .fontSize(14)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(RokColor.textPrimary)
+                          .layoutWeight(1)
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        Text(
+                          formatCompactTokens(ri.item.totalTokens) + ' · ' +
+                          String(ri.item.requests) + RBL($r('app.string.req')) +
+                          ((ri.item.outputTokensPerSec ?? 0) > 0 ? (' · ' + formatThroughputTps(ri.item.outputTokensPerSec ?? 0)) : '')
+                        )
+                          .fontSize(12)
+                          .fontColor(RokColor.textSecondary)
+                      }
+                      .width('100%')
+                      .alignItems(VerticalAlign.Center)
+                      .padding({ top: 7, bottom: 7 })
+                      if (ri.index < this.data.byAgent.length - 1) {
+                        Divider().color(RokColor.divider).strokeWidth(0.5).margin({ left: 38 })
+                      }
                     }
                     .width('100%')
-                    .padding({ top: 6, bottom: 6 })
                   })
                   .key((row: UsageBreakdownRow) => 'a_' + row.key)
               }
@@ -364,6 +473,49 @@ export struct UsageDashboardSheet {
               .backgroundColor(RokColor.cardBg)
               .borderRadius(18)
               .border({ width: 1, color: RokColor.cardBorder })
+              .transition(RokHarmonyEffects.inlineCardTransition())
+            }
+
+            // Breakdown by User (Admin multi-user all-users scope)
+            if (this.usageScope === 'all' && (this.data.byUser ?? []).length > 0) {
+              Column({ space: 8 }) {
+                SubHeaderV2({ title: new SubHeaderV2Title({ primaryTitle: RBL($r('app.string.mt_by_user')) }) })
+
+                Repeat<UsageBreakdownRow>(this.data.byUser ?? [])
+                  .each((ri: RepeatItem<UsageBreakdownRow>) => {
+                    Column() {
+                      Row({ space: 10 }) {
+                        Text(ri.item.label)
+                          .fontSize(14)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor(RokColor.textPrimary)
+                          .layoutWeight(1)
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        Text(
+                          formatCompactTokens(ri.item.totalTokens) + ' · ' +
+                          String(ri.item.requests) + RBL($r('app.string.req'))
+                        )
+                          .fontSize(12)
+                          .fontColor(RokColor.textSecondary)
+                      }
+                      .width('100%')
+                      .padding({ top: 7, bottom: 7 })
+                      if (ri.index < (this.data.byUser ?? []).length - 1) {
+                        Divider().color(RokColor.divider).strokeWidth(0.5)
+                      }
+                    }
+                    .width('100%')
+                  })
+                  .key((row: UsageBreakdownRow) => 'u_' + row.key)
+              }
+              .alignItems(HorizontalAlign.Start)
+              .width('100%')
+              .padding(16)
+              .backgroundColor(RokColor.cardBg)
+              .borderRadius(18)
+              .border({ width: 1, color: RokColor.cardBorder })
+              .transition(RokHarmonyEffects.inlineCardTransition())
             }
           }
           .width('100%')

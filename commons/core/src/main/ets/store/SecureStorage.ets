@@ -5,7 +5,9 @@ import { asset } from '@kit.AssetStoreKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { huks } from '@kit.UniversalKeystoreKit';
-import { AppSettingsData, ConnectionRecord, PushConfigData, WidgetSnapshotData } from '../types/RokTypes';
+import { AppSettingsData, BotVoicePreference, ConnectionRecord, PushConfigData, SavedAccountItem, WidgetSnapshotData } from '../types/RokTypes';
+import { deriveAccountId, markActiveAccount, removeAccountItem, upsertAccountItem } from './AccountVaultProtocol';
+import { normalizeBotVoicePreference } from '../api/VoiceProtocol';
 import { Fields, fields, flag, num, str } from '../api/Wire';
 import { CoreLogger } from './CoreLogger';
 import { normalizeWidgetSnapshot } from './FormSnapshotBridge';
@@ -45,6 +47,8 @@ async function nonce(): Promise<Uint8Array> {
 export class SecureStorage {
   private pref?: preferences.Preferences;
   private deviceId: string = '';
+  private vaultChanges: Promise<void> = Promise.resolve();
+  private activeId: string = '';
   private readonly b64: util.Base64Helper = new util.Base64Helper();
   private readonly encoder: util.TextEncoder = new util.TextEncoder();
 
@@ -68,6 +72,23 @@ export class SecureStorage {
       await pref.flush();
     }
     this.pref = pref;
+  }
+
+  async refreshPreferences(context: common.Context): Promise<void> {
+    if (typeof preferences.removePreferencesFromCache === 'function') {
+      try {
+        await preferences.removePreferencesFromCache(context, 'rokbot_native_v1');
+      } catch (error) {
+        CoreLogger.warn('SecureStorage', 'removePreferencesFromCache', error as Error);
+      }
+    } else if (typeof preferences.removePreferencesFromCacheSync === 'function') {
+      try {
+        preferences.removePreferencesFromCacheSync(context, 'rokbot_native_v1');
+      } catch (error) {
+        CoreLogger.warn('SecureStorage', 'removePreferencesFromCacheSync', error as Error);
+      }
+    }
+    this.pref = await preferences.getPreferences(context, 'rokbot_native_v1');
   }
 
   private preferences(): preferences.Preferences {
@@ -234,16 +255,119 @@ export class SecureStorage {
     return fields();
   }
 
-  async loadConnection(): Promise<ConnectionRecord> {
-    const data = await this.readFields('connection');
+  async loadBotVoicePreference(agentId: string): Promise<BotVoicePreference> {
+    const data = await this.readFields('voice_prefs_v1:' + agentId);
+    const pref: BotVoicePreference = { voiceId: str(data['voiceId']), speed: num(data['speed'], 1.0) };
+    return normalizeBotVoicePreference(pref);
+  }
+
+  async saveBotVoicePreferenceLocal(agentId: string, pref: BotVoicePreference): Promise<void> {
+    await this.write('voice_prefs_v1:' + agentId, JSON.stringify(normalizeBotVoicePreference(pref)));
+  }
+
+  private async readConnection(key: string): Promise<ConnectionRecord> {
+    const data = await this.readFields(key);
     const port = num(data['tailcatPort']);
     const record: ConnectionRecord = { serverUrl: str(data['serverUrl']), displayServer: str(data['displayServer']),
       token: str(data['token']), tailcat: flag(data['tailcat']), tailcatTarget: str(data['tailcatTarget']),
       tailcatPort: Number.isInteger(port) && port > 0 && port <= 65535 ? port : 0, allowInsecure: flag(data['allowInsecure']),
-      deviceId: str(data['deviceId']), clientDeviceId: str(data['clientDeviceId']) || this.deviceId };
+      deviceId: str(data['deviceId']), clientDeviceId: str(data['clientDeviceId']) || this.deviceId,
+      publicServerUrl: str(data['publicServerUrl']), tailcatLink: str(data['tailcatLink']),
+      preferTailcat: flag(data['preferTailcat'], true), activeRouteKind: str(data['activeRouteKind'], flag(data['tailcat']) ? 'tailcat' : 'direct') };
     return record;
   }
-  async saveConnection(record: ConnectionRecord): Promise<void> { await this.write('connection', JSON.stringify(record)); }
+
+  private vaultOperation<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.vaultChanges.then(operation);
+    this.vaultChanges = result.then((): void => {}, (): void => {});
+    return result;
+  }
+
+  private async accountIndex(): Promise<Array<SavedAccountItem>> {
+    const raw = await this.read('saved_accounts_v1');
+    return raw ? JSON.parse(raw) as Array<SavedAccountItem> : [];
+  }
+
+  private async clearAccountKeys(accountId: string): Promise<void> {
+    await this.write('acct_rec_' + accountId, '');
+    await this.write('sidebar_sections_' + accountId, '');
+  }
+
+  private async upsertAccount(record: ConnectionRecord, index: Array<SavedAccountItem>): Promise<void> {
+    const updated = upsertAccountItem(index, record, Date.now());
+    await this.write('acct_rec_' + deriveAccountId(record), JSON.stringify(record));
+    for (const old of index) {
+      if (!updated.some((item: SavedAccountItem): boolean => item.accountId === old.accountId)) await this.clearAccountKeys(old.accountId);
+    }
+    await this.write('saved_accounts_v1', JSON.stringify(updated));
+  }
+
+  loadConnection(): Promise<ConnectionRecord> {
+    return this.vaultOperation(async (): Promise<ConnectionRecord> => {
+      const record = await this.readConnection('connection');
+      const accountId = deriveAccountId(record);
+      if (accountId) {
+        const index = await this.accountIndex();
+        if (!index.some((item: SavedAccountItem): boolean => item.accountId === accountId)) await this.upsertAccount(record, index);
+      }
+      this.activeId = accountId;
+      return record;
+    });
+  }
+
+  saveConnection(record: ConnectionRecord): Promise<void> {
+    return this.vaultOperation(async (): Promise<void> => {
+      if (record.token) await this.upsertAccount(record, await this.accountIndex());
+      await this.write('connection', JSON.stringify(record));
+      this.activeId = deriveAccountId(record);
+    });
+  }
+
+  activeAccountId(): string { return this.activeId; }
+
+  listSavedAccounts(activeId: string): Promise<Array<SavedAccountItem>> {
+    return this.vaultOperation(async (): Promise<Array<SavedAccountItem>> => markActiveAccount(await this.accountIndex(), activeId));
+  }
+
+  async readSavedAccount(accountId: string): Promise<ConnectionRecord | null> {
+    if (!/^acct_[0-9a-f]{8}$/.test(accountId)) return null;
+    return this.vaultOperation(async (): Promise<ConnectionRecord | null> => {
+      const index = await this.accountIndex();
+      if (!index.some((entry: SavedAccountItem): boolean => entry.accountId === accountId)) return null;
+      const record = await this.readConnection('acct_rec_' + accountId);
+      return record.token && deriveAccountId(record) === accountId ? record : null;
+    });
+  }
+
+  removeAccount(accountId: string): Promise<boolean> {
+    return this.vaultOperation(async (): Promise<boolean> => {
+      const index = await this.accountIndex();
+      const updated = removeAccountItem(index, accountId);
+      if (updated.length === index.length) return false;
+      await this.clearAccountKeys(accountId);
+      await this.write('saved_accounts_v1', JSON.stringify(updated));
+      if (accountId === this.activeId) {
+        await this.write('connection', '');
+        this.activeId = '';
+      }
+      return true;
+    });
+  }
+
+  updateActiveAccountMeta(hostName: string, userName: string, userId: string, role: string): Promise<void> {
+    const accountId = this.activeId;
+    return this.vaultOperation(async (): Promise<void> => {
+      if (!accountId || accountId !== this.activeId) return;
+      const index = await this.accountIndex();
+      const item = index.find((entry: SavedAccountItem): boolean => entry.accountId === accountId);
+      if (!item) return;
+      if ((!hostName || hostName === item.hostName) && (!userName || userName === item.userName) &&
+        (!userId || userId === item.userId) && (!role || role === item.role)) return;
+      item.hostName = hostName || item.hostName; item.userName = userName || item.userName;
+      item.userId = userId || item.userId; item.role = role || item.role;
+      await this.write('saved_accounts_v1', JSON.stringify(index));
+    });
+  }
   async getTailcatIdentity(factory: () => string): Promise<string> {
     const saved = await this.read('encTailcatIdentity');
     if (saved) return saved;
@@ -262,10 +386,17 @@ export class SecureStorage {
       avatarStyle: !style || style === 'squircle' || style === 'circle' ? 'chassis' : style,
       biometricLockEnabled: flag(data['biometricLockEnabled']), autoLockGraceMs: Math.max(0, num(data['autoLockGraceMs'])),
       liveViewEnabled: flag(data['liveViewEnabled'], true), voiceAutoPlayTts: flag(data['voiceAutoPlayTts']),
+      showTaskProgressCapsule: flag(data['showTaskProgressCapsule'], true),
       lastCheckedUpdateAtMs: Math.max(0, num(data['lastCheckedUpdateAtMs'])) };
     return settings;
   }
-  async saveAppSettings(value: AppSettingsData): Promise<void> { await this.write('appSettings', JSON.stringify(value)); }
+  async saveAppSettings(value: AppSettingsData): Promise<void> {
+    const raw = JSON.stringify(value);
+    if (value.showTaskProgressCapsule !== undefined) return this.write('appSettings', raw);
+    const data = fields(JSON.parse(raw) as Object);
+    data['showTaskProgressCapsule'] = flag((await this.readFields('appSettings'))['showTaskProgressCapsule'], true);
+    await this.write('appSettings', JSON.stringify(data));
+  }
   async loadPushConfig(): Promise<PushConfigData> {
     const data = await this.readFields('pushConfig');
     const provider = str(data['provider']);

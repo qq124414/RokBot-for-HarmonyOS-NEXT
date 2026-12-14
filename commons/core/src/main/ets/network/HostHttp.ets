@@ -36,7 +36,10 @@ export function closeHostSessions(): void {
 
 export class HostError extends Error {
   code: number;
-  constructor(code: number, detail: string) { super(detail || 'Host HTTP ' + code); this.code = code; }
+  readonly payload?: Record<string, Object>;
+  constructor(code: number, detail: string, payload?: Record<string, Object>) {
+    super(detail || 'Host HTTP ' + code); this.code = code; this.payload = payload;
+  }
 }
 export function optionsFor(endpoint: Endpoint, method: http.RequestMethod, timeout: number, admin: string = '', inForeground: boolean = true): http.HttpRequestOptions {
   const headers: Record<string, string> = {};
@@ -62,9 +65,9 @@ export async function request(endpoint: Endpoint, path: string, options: http.Ht
     const binary = options.expectDataType === http.HttpDataType.ARRAY_BUFFER;
     const text = binary ? '' : (reply.toString() ?? '');
     if (reply.statusCode < 200 || reply.statusCode >= 300) {
-      let detail: string = '';
-      try { detail = str(fields(JSON.parse(text || (reply.toString() ?? '')) as Object)['error']); } catch (error) { CoreLogger.warn('HostHttp', 'request', error as Error); }
-      throw new HostError(reply.statusCode, detail);
+      let payload: Record<string, Object> | undefined;
+      try { payload = fields(JSON.parse(text || (reply.toString() ?? '')) as Object); } catch (error) { CoreLogger.warn('HostHttp', 'request', error as Error); }
+      throw new HostError(reply.statusCode, str(payload?.['error']), payload);
     }
     const response: http.HttpResponse = {
       result: binary ? (reply.body ?? new ArrayBuffer(0)) : text,
@@ -102,6 +105,14 @@ export class HostHttp {
     const text = str(response.result);
     const empty: Record<string, Object> = {};
     return text ? JSON.parse(text) as Object : empty;
+  }
+  async getBinary(path: string): Promise<ArrayBuffer> {
+    const response = await this.raw(path, http.RequestMethod.GET, undefined, 30000, '', true);
+    return response.result as ArrayBuffer;
+  }
+  async postBinaryJson(path: string, body: ArrayBuffer): Promise<Object> {
+    const response = await this.raw(path, http.RequestMethod.POST, body, 30000, '', false, 'application/octet-stream');
+    return JSON.parse(str(response.result)) as Object;
   }
   async rpc(method: string, input?: Object): Promise<Object> {
     const empty: Record<string, Object> = {};

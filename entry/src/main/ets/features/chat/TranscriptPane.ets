@@ -3,6 +3,7 @@ import { util } from '@kit.ArkTS';
 import {
   CustomPhraseItem,
   ForeverBoxStatus,
+  PluginUiLinkRef,
   RokAgentSummary,
   SendPromptInput,
   SuggestionCandidate,
@@ -14,6 +15,7 @@ import {
 } from '@rokbot/core';
 import { ActiveSheetKind, RokAppStore } from '../../state/RokAppStore';
 import { RokUiStateV2 } from '../../state/RokUiStateV2';
+import { RokWorkspaceController } from '../../state/RokWorkspaceController';
 import { RBL, RokLocaleManager } from '../../theme/RokLocalize';
 import { RokHarmonyEffects } from '../../theme/RokHarmonyEffects';
 import { RokColor } from '../../theme/RokTheme';
@@ -24,8 +26,16 @@ import { warmInlineWebCardsForEntries } from '../../components/common/RokInlineW
 import { RokLogoMark } from '../../components/common/RokLogoMark';
 import { ComposerBar } from './ComposerBar';
 import { MessageItemView } from './MessageItemView';
+import { MessageMultiSelectBar } from './MessageMultiSelectBar';
+import { MessageQuickReplySheet } from './MessageQuickReplySheet';
 import { SuggestionBar } from './SuggestionBar';
 import { TranscriptDocPreviewController } from './TranscriptDocPreviewController';
+import {
+  runTranscriptApprovalAction,
+  runTranscriptRerunAutomation,
+  TranscriptImagePreviewState,
+  TranscriptSelectionController
+} from './TranscriptSelectionController';
 import {
   BottomPinFrameCallback,
   initialListViewportHeightVp,
@@ -33,7 +43,8 @@ import {
   predictNextSpeakingGroupMember,
   resolveBackgroundTaskHeadline,
   resolveHeaderMoodDotColor,
-  resolveLiveThinkingLabel
+  resolveLiveThinkingLabel,
+  resolveLiveThinkingToolSteps
 } from './TranscriptDisplayHelper';
 import { TranscriptHeaderOverlay, TranscriptThinkingTailBubble } from './TranscriptHeaderOverlay';
 import { TranscriptImagePreviewOverlay } from './TranscriptImagePreviewOverlay';
@@ -82,16 +93,9 @@ export struct TranscriptPane {
   @Local followingEnd: boolean = true;
   @Local unreadBelowCount: number = 0;
 
-  @Local previewImageOpen: boolean = false;
-  @Local previewSessionSeq: number = 0;
-  @Local previewImageAgentId: string = '';
-  @Local previewImageSrc: string = '';
-  @Local previewImageTitle: string = '';
-  @Local previewImageAttachment: TranscriptAttachment | null = null;
-  @Local previewGalleryItems: Array<TranscriptAttachment> = [];
-  @Local previewGallerySources: Array<string> = [];
-  @Local previewGalleryActiveIndex: number = 0;
+  @Local imgPreview: TranscriptImagePreviewState = new TranscriptImagePreviewState();
   @Local docPreviewCtrl: TranscriptDocPreviewController = new TranscriptDocPreviewController();
+  @Local selCtrl: TranscriptSelectionController = new TranscriptSelectionController();
 
   private prefetchedAttachmentKeys: Set<string> = new Set<string>();
   private get avoidTopVp(): number { return this.ui.avoidTopVp; }
@@ -134,49 +138,34 @@ export struct TranscriptPane {
       (last.streaming ? '1' : '0');
   }
 
-  private openRootImagePreview(
-    agentId: string,
-    att: TranscriptAttachment,
-    resolvedSrc: string,
-    galleryItems: Array<TranscriptAttachment> = [],
-    gallerySources: Array<string> = [],
-    activeIndex: number = 0
-  ): void {
-    if (resolvedSrc.length === 0) {
-      return;
-    }
-    this.previewImageAgentId = agentId;
-    this.previewImageAttachment = att;
-    this.previewGalleryItems = galleryItems.length > 0 ? galleryItems : [att];
-    this.previewGallerySources = gallerySources.length > 0 ? gallerySources : [resolvedSrc];
-    this.previewGalleryActiveIndex = activeIndex;
-    this.previewImageSrc = resolvedSrc;
-    this.previewImageTitle = att.name;
-    this.previewSessionSeq += 1;
-    this.previewImageOpen = true;
-  }
-
-  private resetRootImagePreview(): void {
-    this.previewImageOpen = false;
-    this.previewGalleryItems = [];
-    this.previewGallerySources = [];
-    this.previewGalleryActiveIndex = 0;
-  }
-
   @Builder
   private buildRootImagePreviewCover() {
     TranscriptImagePreviewOverlay({
-      open: this.previewImageOpen,
-      sessionSeq: this.previewSessionSeq,
-      agentId: this.previewImageAgentId,
-      initialSrc: this.previewImageSrc,
-      title: this.previewImageTitle,
-      attachment: this.previewImageAttachment,
-      galleryItems: this.previewGalleryItems,
-      gallerySources: this.previewGallerySources,
-      activeIndex: this.previewGalleryActiveIndex,
+      open: this.imgPreview.open,
+      sessionSeq: this.imgPreview.sessionSeq,
+      agentId: this.imgPreview.agentId,
+      initialSrc: this.imgPreview.src,
+      title: this.imgPreview.title,
+      attachment: this.imgPreview.attachment,
+      galleryItems: this.imgPreview.galleryItems,
+      gallerySources: this.imgPreview.gallerySources,
+      activeIndex: this.imgPreview.activeIndex,
+      onClose: () => { this.imgPreview.reset(); }
+    })
+  }
+
+  @Builder
+  private buildQuickReplySheet() {
+    MessageQuickReplySheet({
+      agentId: this.agent !== null ? this.agent.id : '',
+      mode: this.selCtrl.quickSheetMode,
+      targetEntry: this.selCtrl.quickSheetTarget,
+      recentEntries: this.displayedEntries,
+      onPickReply: (promptText: string) => {
+        void this.dispatchMessage(promptText, false);
+      },
       onClose: () => {
-        this.resetRootImagePreview();
+        this.selCtrl.closeQuickSheet();
       }
     })
   }
@@ -187,6 +176,7 @@ export struct TranscriptPane {
       preview: this.docPreviewCtrl.preview,
       loading: this.docPreviewCtrl.loading,
       pdfLocalPath: this.docPreviewCtrl.pdfLocalPath,
+      copyableText: this.docPreviewCtrl.officePlainText,
       onOpenSystemPreview: () => {
         const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
         this.docPreviewCtrl.openSystemPreview(ctx, this.getUIContext(), this.store);
@@ -410,7 +400,7 @@ export struct TranscriptPane {
   }
 
   aboutToDisappear(): void {
-    this.resetRootImagePreview();
+    this.imgPreview.reset();
     this.docPreviewCtrl.close();
     this.listAttached = false;
     this.framePinPending = false;
@@ -776,20 +766,20 @@ export struct TranscriptPane {
   private liveThinkingLabel(): string {
     void this.avatarMoodRev;
     return resolveLiveThinkingLabel(
-      this.agent,
-      this.nextSpeakingGroupMember(),
-      this.pendingGroupRevealKeys.length,
+      this.agent, this.nextSpeakingGroupMember(), this.pendingGroupRevealKeys.length,
       (aid: string): string => this.store.getAgentActivityLabel(aid),
       (aid: string): string => this.store.getAgentAvatarState(aid)
     );
   }
 
+  private liveThinkingToolSteps(): Array<string> {
+    void this.avatarMoodRev;
+    return resolveLiveThinkingToolSteps(this.agent, this.nextSpeakingGroupMember(), (aid: string): Array<string> => this.store.getAgentLiveToolSteps(aid));
+  }
+
   private headerMoodDotColor(): ResourceColor | null {
     void this.avatarMoodRev;
-    return resolveHeaderMoodDotColor(
-      this.agent,
-      (aid: string): string => this.store.getAgentAvatarState(aid)
-    );
+    return resolveHeaderMoodDotColor(this.agent, (aid: string): string => this.store.getAgentAvatarState(aid));
   }
 
   private isSuggestionStripVisible(): boolean {
@@ -1272,147 +1262,125 @@ export struct TranscriptPane {
             Repeat<TranscriptEntry>(this.displayedEntries)
               .each((ri: RepeatItem<TranscriptEntry>) => {
                 ListItem() {
-                  Column() {
-                    MessageItemView({
-                      entry: ri.item,
-                      isGroupChat: this.agent !== null ? this.agent.isGroup : false,
-                      useExternalImageCover: true,
-                      useExternalDocSheet: true,
-                      animateAppear: this.shouldAnimateEntryAppear(ri.item),
-                      onOpenImagePreview: (
-                        agentId: string,
-                        att: TranscriptAttachment,
-                        resolvedSrc: string,
-                        galleryItems?: Array<TranscriptAttachment>,
-                        gallerySources?: Array<string>,
-                        activeIndex?: number
-                      ) => {
-                        this.openRootImagePreview(
-                          agentId,
-                          att,
-                          resolvedSrc,
-                          galleryItems ?? [],
-                          gallerySources ?? [],
-                          activeIndex ?? 0
-                        );
-                      },
-                      onOpenDocSheet: (
-                        agentId: string,
-                        att: TranscriptAttachment,
-                        entryText: string,
-                        preloadedText: string,
-                        preloadedKind: string,
-                        isPdf: boolean
-                      ) => {
-                        const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
-                        void this.docPreviewCtrl.openDocumentOrPdf(
-                          ctx,
-                          this.store,
-                          agentId,
-                          att,
-                          entryText,
-                          preloadedText,
-                          preloadedKind,
-                          isPdf
-                        );
-                      },
-                      onReply: (target: TranscriptEntry) => {
-                        this.setReplyEntryAndRefresh(target);
-                      },
-                      onReadAloud: (target: TranscriptEntry) => {
-                        void this.handleReadAloud(target);
-                      },
-                      onReadAloudPanel: (target: TranscriptEntry) => {
-                        void this.handleReadAloudPanel(target);
-                      },
-                      onApproveAction: async (entryId: string, approvalId: string, approved: boolean, resolution: string): Promise<string> => {
-                        if (this.agent === null) {
-                          return 'failed';
-                        }
-                        const agentId = this.agent.id;
-                        const effectiveResolution = (resolution === 'approved' || resolution === 'always' || resolution === 'denied')
-                          ? resolution
-                          : (approved ? 'approved' : 'denied');
-                        try {
-                          const accepted = await this.store.requireCore().respondApproval(agentId, approvalId, approved, effectiveResolution);
-                          if (!accepted) {
-                            return 'failed';
+                  Row({ space: 8 }) {
+                    if (this.selCtrl.selectMode && this.selCtrl.isDeletable(ri.item)) {
+                      Checkbox({ name: ri.item.id, group: 'transcriptMultiSelect' })
+                        .select(this.selCtrl.isSelected(ri.item.id))
+                        .selectedColor(RokColor.accent)
+                        .shape(CheckBoxShape.CIRCLE)
+                        .hitTestBehavior(HitTestMode.None)
+                        .transition(RokHarmonyEffects.inlineCardTransition())
+                    }
+                    Column() {
+                      MessageItemView({
+                        entry: ri.item,
+                        isGroupChat: this.agent !== null ? this.agent.isGroup : false,
+                        useExternalImageCover: true,
+                        useExternalDocSheet: true,
+                        animateAppear: this.shouldAnimateEntryAppear(ri.item),
+                        onOpenImagePreview: (
+                          agentId: string,
+                          att: TranscriptAttachment,
+                          resolvedSrc: string,
+                          galleryItems?: Array<TranscriptAttachment>,
+                          gallerySources?: Array<string>,
+                          activeIndex?: number
+                        ) => {
+                          this.imgPreview.show(agentId, att, resolvedSrc, galleryItems ?? [], gallerySources ?? [], activeIndex ?? 0);
+                        },
+                        onOpenDocSheet: (
+                          agentId: string,
+                          att: TranscriptAttachment,
+                          entryText: string,
+                          preloadedText: string,
+                          preloadedKind: string,
+                          isPdf: boolean
+                        ) => {
+                          const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+                          void this.docPreviewCtrl.openDocumentOrPdf(
+                            ctx,
+                            this.store,
+                            agentId,
+                            att,
+                            entryText,
+                            preloadedText,
+                            preloadedKind,
+                            isPdf
+                          );
+                        },
+                        onReply: (target: TranscriptEntry) => {
+                          this.setReplyEntryAndRefresh(target);
+                        },
+                        onReadAloud: (target: TranscriptEntry) => {
+                          void this.handleReadAloud(target);
+                        },
+                        onReadAloudPanel: (target: TranscriptEntry) => {
+                          void this.handleReadAloudPanel(target);
+                        },
+                        onApproveAction: (entryId: string, approvalId: string, approved: boolean, resolution: string): Promise<string> =>
+                          runTranscriptApprovalAction(this.store, this.agent !== null ? this.agent.id : '', entryId, approvalId, approved, resolution),
+                        onOpenCanvas: (canvasId: string) => {
+                          this.onOpenSecondaryStage('canvas', canvasId);
+                        },
+                        onOpenComputer: () => {
+                          this.onOpenSecondaryStage('computer', '');
+                        },
+                        onOpenSheet: (sheet: ActiveSheetKind) => {
+                          if (sheet === 'automations' && this.splitCapable) {
+                            this.onOpenSecondaryStage('automations', '');
+                          } else {
+                            this.onOpenSheet(sheet);
                           }
-                          this.store.recordLocalApprovalResolution(agentId, entryId, approvalId, effectiveResolution);
-                          await this.store.refreshTranscript(agentId);
-                          void this.store.refreshAgents();
-                          return 'ok';
-                        } catch (err) {
-                          const msg = (err as Error).message || '';
-                          if (/no longer available|stale|expired|not found/i.test(msg)) {
-                            this.store.recordLocalApprovalResolution(agentId, entryId, approvalId, 'expired');
-                            await this.store.refreshTranscript(agentId);
-                            void this.store.refreshAgents();
-                            return 'stale';
+                        },
+                        onRerunAutomation: (automationId: string) => {
+                          if (this.agent !== null) {
+                            void runTranscriptRerunAutomation(this.getUIContext(), this.store, this.agent.id, automationId);
                           }
-                          return 'failed';
-                        }
-                      },
-                      onOpenCanvas: (canvasId: string) => {
-                        this.onOpenSecondaryStage('canvas', canvasId);
-                      },
-                      onOpenComputer: () => {
-                        this.onOpenSecondaryStage('computer', '');
-                      },
-                      onOpenSheet: (sheet: ActiveSheetKind) => {
-                        if (sheet === 'automations' && this.splitCapable) {
-                          this.onOpenSecondaryStage('automations', '');
-                        } else {
-                          this.onOpenSheet(sheet);
-                        }
-                      },
-                      onRerunAutomation: async (automationId: string) => {
-                        if (this.agent !== null) {
-                          RokHarmonyEffects.hapticTap();
-                          try {
-                            const ok = await this.store.requireCore().rerunAutomation(this.agent.id, automationId);
-                            if (ok) {
-                              RokHarmonyEffects.hapticSuccess();
-                              RokHarmonyEffects.showSnackBar(
-                                this.getUIContext(),
-                                RBL($r('app.string.routine_triggered')),
-                                false
-                              );
-                            } else {
-                              RokHarmonyEffects.hapticWarning();
-                              RokHarmonyEffects.showSnackBar(
-                                this.getUIContext(),
-                                RBL($r('app.string.routine_is_no_longer_available')),
-                                true
-                              );
-                            }
-                          } catch (err) {
-                            RokHarmonyEffects.hapticWarning();
-                            RokHarmonyEffects.showSnackBar(
-                              this.getUIContext(),
-                              (err as Error).message || RBL($r('app.string.failed_to_run_routine')),
-                              true
-                            );
+                        },
+                        onSelectWidgetOption: (entryId: string, answerText: string) => {
+                          if (this.agent !== null && entryId.length > 0) {
+                            this.store.recordLocalCardResolution(this.agent.id, entryId, 'widget', answerText);
                           }
+                          void this.dispatchMessage(answerText, false);
+                        },
+                        onJumpToEntry: (targetId: string) => {
+                          this.scrollToEntryId(targetId);
+                        },
+                        onContentHeightGrew: () => {
+                          if (this.followingEnd && !this.userScrolling) {
+                            this.schedulePinToBottom();
+                          }
+                        },
+                        onQuickReplies: (target: TranscriptEntry) => {
+                          this.selCtrl.openQuickSheet(target, 'replies');
+                        },
+                        onSelectText: (target: TranscriptEntry) => {
+                          this.selCtrl.openQuickSheet(target, 'selectText');
+                        },
+                        onEnterSelectMode: (target: TranscriptEntry) => {
+                          this.selCtrl.enterWith(target);
+                        },
+                        onDeleteEntry: (target: TranscriptEntry) => {
+                          if (this.agent !== null && this.selCtrl.isDeletable(target)) {
+                            this.selCtrl.promptDelete(this.getUIContext(), this.store, this.agent.id, [target.id]);
+                          }
+                        },
+                        onOpenPluginLink: (ref: PluginUiLinkRef) => {
+                          RokWorkspaceController.connect().openPluginWorkbench(ref);
                         }
-                      },
-                      onSelectWidgetOption: (entryId: string, answerText: string) => {
-                        if (this.agent !== null && entryId.length > 0) {
-                          this.store.recordLocalCardResolution(this.agent.id, entryId, 'widget', answerText);
-                        }
-                        void this.dispatchMessage(answerText, false);
-                      },
-                      onJumpToEntry: (targetId: string) => {
-                        this.scrollToEntryId(targetId);
-                      },
-                      onContentHeightGrew: () => {
-                        if (this.followingEnd && !this.userScrolling) {
-                          this.schedulePinToBottom();
-                        }
-                      }
-                    })
+                      })
+                    }
+                    .layoutWeight(1)
+                    .hitTestBehavior(this.selCtrl.selectMode ? HitTestMode.None : HitTestMode.Default)
                   }
                   .width('100%')
+                  .alignItems(VerticalAlign.Center)
+                  .onClick(() => {
+                    if (this.selCtrl.selectMode && this.selCtrl.isDeletable(ri.item)) {
+                      RokHarmonyEffects.hapticTap();
+                      this.selCtrl.toggle(ri.item.id);
+                    }
+                  })
                   .transition(
                     this.shouldAnimateEntryAppear(ri.item)
                       ? RokHarmonyEffects.chatBubbleTransition(ri.item.role === 'user')
@@ -1435,7 +1403,9 @@ export struct TranscriptPane {
                   }
                 })
               })
-              .key((entry: TranscriptEntry) => entry.role + '::' + this.store.entryKeyOf(entry))
+              .key((entry: TranscriptEntry) =>
+                entry.role + '::' + this.store.entryKeyOf(entry) +
+                (this.selCtrl.selectMode ? ('::s' + (this.selCtrl.isSelected(entry.id) ? '1' : '0')) : ''))
               .virtualScroll({
                 totalCount: this.displayedEntries.length,
                 reusable: true,
@@ -1448,6 +1418,7 @@ export struct TranscriptPane {
                   agent: this.agent,
                   nextGroupSpeaker: this.nextSpeakingGroupMember(),
                   thinkingLabel: this.liveThinkingLabel(),
+                  liveToolSteps: this.liveThinkingToolSteps(),
                   showThinking: this.isShowingThinkingIndicator(),
                   showBackgroundTask: !this.agent.running && this.isBackgroundTaskRunning(),
                   backgroundHeadline: this.liveBackgroundTaskHeadline(),
@@ -1550,79 +1521,92 @@ export struct TranscriptPane {
               })
             }
 
-            SuggestionBar({
-              visible: this.isSuggestionStripVisible(),
-              draftText: this.draftText,
-              aiCompletionSuffix: this.aiCompletionSuffix,
-              settings: this.suggestionSettings,
-              phrases: this.phrases,
-              remoteSuggestions: this.effectiveRemoteSuggestions(),
-              completionPool: this.completionPool,
-              loading: this.showLoadingSkeleton && !this.isBusyOrBackgroundRunning(),
-              onTapSendSuggestion: (cand: SuggestionCandidate) => {
-                void this.handleTapSendSuggestion(cand);
-              },
-              onApplyLocalCompletion: (fullText: string) => {
-                this.handleDraftChanged(fullText);
-              },
-              onAcceptAiCompletion: (suffix: string) => {
-                this.handleAcceptAiCompletion(suffix);
-              },
-              onDismissAiCompletion: () => {
-                this.aiCompletionSuffix = '';
-              },
-              onDismissSuggestion: (cand: SuggestionCandidate) => {
-                this.handleDismissSuggestion(cand);
-              },
-              onDismissAllSuggestions: () => {
-                this.handleDismissAllSuggestions();
-              }
-            })
-
-            ComposerBar({
-              draftText: this.draftText,
-              agentRunning: this.agent.running,
-              replyEntry: this.replyEntry,
-              stagedAttachments: this.stagedAttachments,
-              onDraftChanged: (nextText: string) => {
-                this.handleDraftChanged(nextText);
-              },
-              onFocusChanged: (focused: boolean) => {
-                this.composerFocused = focused;
-                if (focused) {
-                  setTimeout(() => {
-                    this.scrollToEnd(true);
-                  }, 60);
-                }
-                if (focused && this.agent !== null && (this.lastSuggestionAgentId !== this.agent.id || this.remoteSuggestions.length === 0)) {
-                  void this.loadSuggestionsForAgent(this.agent.id);
-                }
-              },
-              onSend: () => {
-                void this.dispatchMessage(this.draftText, true);
-              },
-              onStopAgent: () => {
-                if (this.agent !== null) {
-                  RokHarmonyEffects.hapticTap();
-                  void this.store.cancelAgentTurn(this.agent.id);
-                }
-              },
-              onClearReply: () => {
-                this.setReplyEntryAndRefresh(null);
-              },
-              onAddAttachment: (att: UploadedAttachmentRef) => {
-                this.stagedAttachments = this.stagedAttachments.concat([att]);
-              },
-              onRemoveAttachment: (idx: number) => {
-                const next: Array<UploadedAttachmentRef> = [];
-                for (let i = 0; i < this.stagedAttachments.length; i++) {
-                  if (i !== idx) {
-                    next.push(this.stagedAttachments[i]);
+            if (this.selCtrl.selectMode) {
+              MessageMultiSelectBar({
+                selectedCount: this.selCtrl.selectedIds.length,
+                totalDeletable: this.selCtrl.deletableIds(this.displayedEntries).length,
+                deleting: this.selCtrl.deleting,
+                onToggleSelectAll: () => { this.selCtrl.toggleAll(this.displayedEntries); },
+                onCancel: () => { this.selCtrl.exit(); },
+                onDeleteSelected: () => {
+                  if (this.agent !== null) {
+                    this.selCtrl.promptDelete(this.getUIContext(), this.store, this.agent.id, this.selCtrl.selectedIds);
                   }
                 }
-                this.stagedAttachments = next;
-              }
-            })
+              })
+            } else {
+              SuggestionBar({
+                visible: this.isSuggestionStripVisible(),
+                draftText: this.draftText,
+                aiCompletionSuffix: this.aiCompletionSuffix,
+                settings: this.suggestionSettings,
+                phrases: this.phrases,
+                remoteSuggestions: this.effectiveRemoteSuggestions(),
+                completionPool: this.completionPool,
+                loading: this.showLoadingSkeleton && !this.isBusyOrBackgroundRunning(),
+                onTapSendSuggestion: (cand: SuggestionCandidate) => {
+                  void this.handleTapSendSuggestion(cand);
+                },
+                onApplyLocalCompletion: (fullText: string) => {
+                  this.handleDraftChanged(fullText);
+                },
+                onAcceptAiCompletion: (suffix: string) => {
+                  this.handleAcceptAiCompletion(suffix);
+                },
+                onDismissAiCompletion: () => {
+                  this.aiCompletionSuffix = '';
+                },
+                onDismissSuggestion: (cand: SuggestionCandidate) => {
+                  this.handleDismissSuggestion(cand);
+                },
+                onDismissAllSuggestions: () => {
+                  this.handleDismissAllSuggestions();
+                }
+              })
+
+              ComposerBar({
+                draftText: this.draftText,
+                agentId: this.agent.id,
+                isGroupAgent: this.agent.isGroup,
+                entryCount: this.displayedEntries.length,
+                agentRunning: this.agent.running,
+                replyEntry: this.replyEntry,
+                stagedAttachments: this.stagedAttachments,
+                onDraftChanged: (nextText: string) => {
+                  this.handleDraftChanged(nextText);
+                },
+                onFocusChanged: (focused: boolean) => {
+                  this.composerFocused = focused;
+                  if (focused) {
+                    setTimeout(() => {
+                      this.scrollToEnd(true);
+                    }, 60);
+                  }
+                  if (focused && this.agent !== null && (this.lastSuggestionAgentId !== this.agent.id || this.remoteSuggestions.length === 0)) {
+                    void this.loadSuggestionsForAgent(this.agent.id);
+                  }
+                },
+                onSend: () => {
+                  void this.dispatchMessage(this.draftText, true);
+                },
+                onStopAgent: () => {
+                  if (this.agent !== null) {
+                    RokHarmonyEffects.hapticTap();
+                    void this.store.cancelAgentTurn(this.agent.id);
+                  }
+                },
+                onClearReply: () => {
+                  this.setReplyEntryAndRefresh(null);
+                },
+                onAddAttachment: (att: UploadedAttachmentRef) => {
+                  this.stagedAttachments = this.stagedAttachments.concat([att]);
+                },
+                onRemoveAttachment: (idx: number) => {
+                  this.stagedAttachments = this.stagedAttachments.filter((_a: UploadedAttachmentRef, i: number): boolean => i !== idx);
+                },
+                onOpenContext: () => this.onOpenSecondaryStage('context', '')
+              })
+            }
           }
           .width('100%')
           .backgroundColor(Color.Transparent)
@@ -1654,15 +1638,32 @@ export struct TranscriptPane {
           onOpenSecondaryStage: (kind: string, cid: string) => this.onOpenSecondaryStage(kind, cid),
           onStartVoiceCall: (aid: string) => this.onStartVoiceCall(aid)
         })
+
+        Column()
+          .width(0)
+          .height(0)
+          .bindSheet(this.selCtrl.quickSheetOpen, this.buildQuickReplySheet(), {
+            height: this.selCtrl.quickSheetMode === 'selectText' ? SheetSize.LARGE : SheetSize.FIT_CONTENT,
+            dragBar: true,
+            showClose: true,
+            title: {
+              title: this.selCtrl.quickSheetMode === 'selectText'
+                ? RBL($r('app.string.msgdel_select_text'))
+                : RBL($r('app.string.msgdel_quick_replies'))
+            },
+            preferType: this.splitCapable ? SheetType.CENTER : SheetType.BOTTOM,
+            backgroundColor: RokColor.bgSecondary,
+            onDisappear: () => {
+              this.selCtrl.closeQuickSheet();
+            }
+          })
       }
       .width('100%')
       .height('100%')
       .backgroundColor(RokColor.bgPrimary)
-      .bindContentCover(this.previewImageOpen, this.buildRootImagePreviewCover(), {
+      .bindContentCover(this.imgPreview.open, this.buildRootImagePreviewCover(), {
         modalTransition: ModalTransition.ALPHA,
-        onDisappear: () => {
-          this.resetRootImagePreview();
-        }
+        onDisappear: () => { this.imgPreview.reset(); }
       })
       .bindSheet(this.docPreviewCtrl.open, this.buildRootDocPreviewSheet(), {
         height: SheetSize.LARGE,

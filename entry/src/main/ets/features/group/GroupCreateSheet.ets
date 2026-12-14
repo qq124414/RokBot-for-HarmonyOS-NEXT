@@ -3,10 +3,13 @@ import { RokAppStore } from '../../state/RokAppStore';
 import { RokRouteDestination, RokWorkspaceController } from '../../state/RokWorkspaceController';
 import { RokUiStateV2 } from '../../state/RokUiStateV2';
 import { RBL } from '../../theme/RokLocalize';
+import { RokHarmonyEffects } from '../../theme/RokHarmonyEffects';
 import { RokColor } from '../../theme/RokTheme';
 import { RokAvatar } from '../../components/common/RokAvatar';
+import { RokBotAvatar, RokBotListRow } from '../../components/common/RokBotComponents';
 import { RokIcon } from '../../components/common/RokIcon';
 import { RokPageHeader } from '../../components/common/RokPageHeader';
+import { RokStatusBadge } from '../../components/common/RokSurfaceKit';
 
 const MAX_GROUP_BOTS = 6;
 const MAX_GROUP_NAME_LEN = 72;
@@ -191,10 +194,10 @@ export struct GroupCreateSheet {
     Column({ space: 12 }) {
       // Header
       RokPageHeader({ title: RBL($r('app.string.new_group_chat')), onBack: () => this.onClose() }) {
-        Text(String(this.totalSelectedCount()) + ' / ' + String(MAX_GROUP_BOTS))
-          .fontSize(13)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(RokColor.textSecondary)
+        RokStatusBadge({
+          text: String(this.totalSelectedCount()) + ' / ' + String(MAX_GROUP_BOTS),
+          tone: this.totalSelectedCount() > 0 ? 'info' : 'neutral'
+        })
       }
 
       // "To:" Recipient Bar + Selected Chips
@@ -228,19 +231,25 @@ export struct GroupCreateSheet {
             Row({ space: 8 }) {
               Repeat<string>(this.selectedIds)
                 .each((ri: RepeatItem<string>) => {
-                Row({ space: 5 }) {
-                  Text(this.agents.find((a: RokAgentSummary) => a.id === ri.item)?.name ?? ri.item)
-                    .fontSize(12)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(RokColor.accentText)
-                  RokIcon({ name: 'close', iconSize: 11, color: RokColor.accentText })
-                }
-                .height(28)
-                .padding({ left: 10, right: 8 })
-                .backgroundColor(RokColor.accent)
-                .borderRadius(14)
-                .onClick(() => this.toggleExistingBot(ri.item))
-              })
+                  Button({ type: ButtonType.Capsule, stateEffect: true, buttonStyle: ButtonStyleMode.NORMAL }) {
+                    Row({ space: 6 }) {
+                      RokBotAvatar({ agentId: ri.item, avatarSize: 20 })
+                      Text(this.store.findAgentName(ri.item))
+                        .fontSize(13)
+                        .fontColor(RokColor.textPrimary)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .constraintSize({ maxWidth: 120 })
+                      RokIcon({ name: 'close', iconSize: 12, color: RokColor.textSecondary, weight: FontWeight.Bold })
+                    }
+                    .padding({ left: 6, right: 10 })
+                  }
+                  .height(32)
+                  .onClick(() => {
+                    RokHarmonyEffects.hapticTap();
+                    this.toggleExistingBot(ri.item);
+                  })
+                })
                 .key((id: string) => 'sel_' + id)
 
               Repeat<string>(this.inlineNewNames)
@@ -253,10 +262,11 @@ export struct GroupCreateSheet {
                     .fontColor(RokColor.accentText)
                   RokIcon({ name: 'close', iconSize: 11, color: RokColor.accentText })
                 }
-                .height(28)
-                .padding({ left: 10, right: 8 })
+                .height(34)
+                .padding({ left: 10, right: 10 })
                 .backgroundColor('#2563EB')
-                .borderRadius(14)
+                .borderRadius(99)
+                .clickEffect(RokHarmonyEffects.tactileLight())
                 .onClick(() => this.removeInlineNewBot(ri.index))
               })
                 .key((newName: string, idx: number) => 'new_' + String(idx) + '_' + newName)
@@ -265,6 +275,7 @@ export struct GroupCreateSheet {
           .scrollable(ScrollDirection.Horizontal)
           .scrollBar(BarState.Off)
           .width('100%')
+          .transition(RokHarmonyEffects.inlineCardTransition())
         }
 
         if (this.previewGroupName().length > 0) {
@@ -318,44 +329,37 @@ export struct GroupCreateSheet {
         Repeat<RokAgentSummary>(this.candidateBots())
           .each((ri: RepeatItem<RokAgentSummary>) => {
           ListItem() {
-            Row({ space: 12 }) {
-              RokAvatar({
+            Column() {
+              RokBotListRow({
+                agentId: ri.item.id,
+                agent: ri.item,
                 name: ri.item.name,
-                avatarDataUrl: ri.item.avatarDataUrl,
-                avatarUrl: ri.item.avatarUrl,
-                avatarColor: ri.item.avatarColor,
-                avatarShape: ri.item.avatarShape,
-                avatarSize: 38
-              })
-              Column({ space: 2 }) {
-                Text(ri.item.name)
-                  .fontSize(15)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(RokColor.textPrimary)
-                if (ri.item.title.length > 0) {
-                  Text(ri.item.title)
-                    .fontSize(12)
-                    .fontColor(RokColor.textSecondary)
-                    .maxLines(1)
+                subtitle: ri.item.title,
+                avatarSize: 38,
+                showChevron: false,
+                onTap: () => {
+                  RokHarmonyEffects.hapticTap();
+                  this.toggleExistingBot(ri.item.id);
                 }
+              }) {
+                Checkbox({ name: ri.item.id, group: 'groupCreateBotList' })
+                  .select(this.isAgentSelected(ri.item.id))
+                  .selectedColor(RokColor.accent)
+                  .shape(CheckBoxShape.CIRCLE)
+                  .hitTestBehavior(HitTestMode.None)
               }
-              .alignItems(HorizontalAlign.Start)
-              .layoutWeight(1)
-
-              Checkbox({ name: ri.item.id, group: 'groupCreateBotList' })
-                .select(this.isAgentSelected(ri.item.id))
-                .selectedColor(RokColor.accent)
-                .shape(CheckBoxShape.CIRCLE)
-                .hitTestBehavior(HitTestMode.None)
             }
             .width('100%')
-            .padding({ left: 14, right: 14, top: 10, bottom: 10 })
             .backgroundColor(RokColor.cardBg)
             .borderRadius(16)
-            .onClick(() => this.toggleExistingBot(ri.item.id))
+            .border({
+              width: 0.8,
+              color: this.isAgentSelected(ri.item.id) ? RokColor.accent : RokColor.cardBorder
+            })
+            .clip(true)
           }
         })
-          .key((bot: RokAgentSummary) => bot.id)
+          .key((bot: RokAgentSummary) => bot.id + '_' + (this.isAgentSelected(bot.id) ? '1' : '0'))
           .virtualScroll({
             totalCount: this.candidateBots().length,
             reusable: true,
@@ -364,7 +368,9 @@ export struct GroupCreateSheet {
       }
       .width('100%')
       .layoutWeight(1)
-      .padding({ left: 20, right: 20 })
+      .edgeEffect(EdgeEffect.Spring)
+      .scrollBar(BarState.Off)
+      .padding({ left: 16, right: 16 })
 
       // Initial Message & Error Recovery Footer
       Column({ space: 10 }) {

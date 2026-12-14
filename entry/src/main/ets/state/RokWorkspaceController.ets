@@ -2,12 +2,14 @@ import { common } from '@kit.AbilityKit';
 import { AppStorageV2 } from '@kit.ArkUI';
 import {
   BreakpointTier,
+  PluginUiLinkRef,
   SecondaryStageKind,
   VoiceSessionCallbacks
 } from '@rokbot/core';
 import { RokColor } from '../theme/RokTheme';
 import { LiveViewController } from '../features/voice/LiveViewController';
 import { ActiveSheetKind, RokAppStore } from './RokAppStore';
+import { RokTaskAndProactiveStore } from './RokTaskAndProactiveStore';
 
 @ObservedV2
 export class RokWorkspaceController {
@@ -18,6 +20,10 @@ export class RokWorkspaceController {
   @Trace newChatSheetOpen: boolean = false;
   @Trace secondaryKind: SecondaryStageKind = 'none';
   @Trace activeCanvasId: string = '';
+  @Trace pluginDrawerOpen: boolean = false;
+  @Trace activePluginId: string = 'coding-agents';
+  @Trace activePluginSessionId: string = '';
+  @Trace activePluginMachineId: string = '';
 
   @Trace voiceCallPhase: string = 'connecting';
   @Trace voiceStateLabel: string = '';
@@ -114,6 +120,24 @@ export class RokWorkspaceController {
     this.pushRoute(kind);
   }
 
+  openPluginWorkbench(ref: PluginUiLinkRef): void {
+    this.activePluginId = ref.pluginId || 'coding-agents';
+    this.activePluginSessionId = ref.sessionId || '';
+    this.activePluginMachineId = ref.machineId || '';
+    if (this.tier === 'lg') {
+      this.secondaryKind = 'pluginWorkbench';
+    } else {
+      this.pluginDrawerOpen = true;
+    }
+  }
+
+  closePluginWorkbench(): void {
+    this.pluginDrawerOpen = false;
+    if (this.secondaryKind === 'pluginWorkbench') {
+      this.secondaryKind = 'none';
+    }
+  }
+
   handleOpenSecondary(kindStr: string, canvasId: string): void {
     if (kindStr === 'canvas' && canvasId.length > 0) {
       this.activeCanvasId = canvasId;
@@ -129,16 +153,27 @@ export class RokWorkspaceController {
       else if (kindStr === 'computer') this.secondaryKind = this.secondaryKind === 'computer' ? 'none' : 'computer';
       else if (kindStr === 'skills') this.secondaryKind = this.secondaryKind === 'skills' ? 'none' : 'skills';
       else if (kindStr === 'automations') this.secondaryKind = this.secondaryKind === 'automations' ? 'none' : 'automations';
+      else if (kindStr === 'context') this.secondaryKind = this.secondaryKind === 'context' ? 'none' : 'context';
     } else {
       if (kindStr === 'library') this.openPageOrSheet('library');
       else if (kindStr === 'computer') this.openPageOrSheet('computers');
       else if (kindStr === 'skills') this.openPageOrSheet('skills');
       else if (kindStr === 'automations') this.openPageOrSheet('automations');
+      else if (kindStr === 'context') this.openPageOrSheet('context');
     }
   }
 
   handleSystemBack(): boolean {
     const store = RokAppStore.getInstance();
+    const taskStore = RokTaskAndProactiveStore.connect();
+    if (taskStore.taskDrawerOpen) {
+      taskStore.closeDrawer();
+      return true;
+    }
+    if (this.pluginDrawerOpen) {
+      this.pluginDrawerOpen = false;
+      return true;
+    }
     if (this.newChatSheetOpen) {
       this.newChatSheetOpen = false;
       return true;

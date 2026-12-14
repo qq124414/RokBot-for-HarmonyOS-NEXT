@@ -23,6 +23,13 @@ export function normalizeAddress(input: string): string {
   if (!target.hostname || (target.port && (Number(target.port) < 1 || Number(target.port) > 65535))) throw new Error('Invalid Host origin');
   return direct.replace(/\/$/, '');
 }
+export function normalizeOptionalTailcatLink(raw: string): string {
+  const value = raw.trim();
+  const link = value.startsWith('tc') && /^tc[A-Za-z0-9_-]+$/.test(value) ? 'tailcat://connect/' + value : value;
+  if (!/^tailcat:\/\/connect\/tc[A-Za-z0-9_-]+(?:\?port=\d{1,5})?$/.test(link)) return '';
+  try { return normalizeAddress(link); } catch { return ''; }
+}
+
 export function parseQrPairPayload(raw: string): QrPairPayload | null {
   const text = raw.trim();
   const result: QrPairPayload = { server: '', pairingKey: '', allowInsecure: false, hostName: '' };

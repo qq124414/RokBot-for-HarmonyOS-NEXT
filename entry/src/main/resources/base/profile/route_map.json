@@ -131,6 +131,42 @@
       "pageSourceFile": "src/main/ets/features/voice/VoiceCallOverlay.ets",
       "buildFunction": "VoiceCallRouteBuilder",
       "data": { "description": "Full-duplex hardware AEC live voice call stage" }
+    },
+    {
+      "name": "tasks",
+      "pageSourceFile": "src/main/ets/features/tasks/TaskProgressSheet.ets",
+      "buildFunction": "TaskProgressRouteBuilder",
+      "data": { "description": "Muse-style Bot task progress board and live worker manager" }
+    },
+    {
+      "name": "proactive",
+      "pageSourceFile": "src/main/ets/features/proactive/ProactiveSettingsSheet.ets",
+      "buildFunction": "ProactiveSettingsRouteBuilder",
+      "data": { "description": "Persona-adaptive proactive interaction global and per-Bot settings" }
+    },
+    {
+      "name": "context",
+      "pageSourceFile": "src/main/ets/features/context/BotContextSheet.ets",
+      "buildFunction": "BotContextRouteBuilder",
+      "data": { "description": "Bot context window token breakdown and forced compaction inspector" }
+    },
+    {
+      "name": "plugins",
+      "pageSourceFile": "src/main/ets/features/plugins/PluginsMarketplaceSheet.ets",
+      "buildFunction": "PluginsMarketplaceRouteBuilder",
+      "data": { "description": "Experimental desktop plugin host manager and open third-party marketplace" }
+    },
+    {
+      "name": "pluginWorkbench",
+      "pageSourceFile": "src/main/ets/features/plugins/PluginWorkbenchSheet.ets",
+      "buildFunction": "PluginWorkbenchRouteBuilder",
+      "data": { "description": "Embedded coding agents and third-party plugin workbench" }
+    },
+    {
+      "name": "about",
+      "pageSourceFile": "src/main/ets/features/about/AboutRokBotSheet.ets",
+      "buildFunction": "AboutRokBotRouteBuilder",
+      "data": { "description": "About RokBot, repository links, and noncommercial disclaimer" }
     }
   ]
 }

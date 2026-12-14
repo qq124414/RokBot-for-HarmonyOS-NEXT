@@ -7,7 +7,7 @@ import { DiscoveredHost, PairResult, ConnectionRecord } from '../types/RokTypes'
 import { SecureStorage } from '../store/SecureStorage';
 import { fields, str, messageOf } from '../api/Wire';
 import { TailcatManager } from './TailcatManager';
-import { normalizeAddress } from './PairProtocol';
+import { normalizeAddress, normalizeOptionalTailcatLink } from './PairProtocol';
 import { Endpoint, HostHttp } from './HostHttp';
 
 interface PairRequest { deviceName: string; platform: string; clientKind: string; bundleId: string; clientDeviceId: string; password?: string; username?: string; pairingKey?: string; }
@@ -40,13 +40,23 @@ export class HostPairer {
       if (!endpoint.token) throw new Error('Host did not issue a device credential');
       const verified = fields(await client.json('/connect/status'));
       if (verified['connected'] !== true) throw new Error('Host did not verify the pending connection');
-      const tailcat = display.startsWith('tailcat://') ? url.URL.parseURL(display) : null;
+      const publicOrigin = display.startsWith('tailcat://') ? '' : base;
+      const link = publicOrigin ? normalizeOptionalTailcatLink(str(paired['tailcatLink']) || str(fields(verified['tailcat'])['link'])) : display;
+      const tailcat = link ? url.URL.parseURL(link) : null;
       const record: ConnectionRecord = { serverUrl: base, displayServer: display, token: endpoint.token, tailcat: tailcat !== null,
         tailcatTarget: tailcat ? tailcat.pathname.slice(1) : '',
-        tailcatPort: tailcat ? Number(tailcat.params.get('port')) : 0, allowInsecure: insecure,
+        tailcatPort: tailcat ? Number(tailcat.params.get('port')) || 8000 : 0, allowInsecure: insecure,
+        publicServerUrl: publicOrigin, tailcatLink: link, preferTailcat: true, activeRouteKind: tailcat ? 'tailcat' : 'direct',
         deviceId: str(paired['deviceId']), clientDeviceId: old.clientDeviceId };
       const identity = this.tunnel.pendingIdentity();
       if (identity) await this.storage.write('encTailcatIdentity', identity);
+      else if (tailcat) {
+        try { await this.tunnel.ensureIdentity(); }
+        catch (error) {
+          if (!publicOrigin) throw error as Error;
+          CoreLogger.warn('HostPairer', 'Tailcat identity unavailable', error as Error);
+        }
+      }
       await this.storage.saveConnection(record);
       this.tunnel.commit();
       result.ok = true; result.record = record;

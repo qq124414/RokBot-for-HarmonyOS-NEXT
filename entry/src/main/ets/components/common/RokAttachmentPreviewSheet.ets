@@ -1,15 +1,15 @@
 import { webview } from '@kit.ArkWeb';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { PdfView, pdfService, pdfViewManager } from '@kit.PDFKit';
-import { AttachmentTextPreview } from '@rokbot/core';
+import { AttachmentTextPreview, detectCodeLanguage, parseDelimitedTable } from '@rokbot/core';
 import { RokUiStateV2 } from '../../state/RokUiStateV2';
 import { formatBytes, RBL } from '../../theme/RokLocalize';
 import { RokHarmonyEffects } from '../../theme/RokHarmonyEffects';
 import { RokColor, RokTheme } from '../../theme/RokTheme';
 import { RokMarkdownView } from '../markdown/RokMarkdownView';
-import { detectCodeLanguage, parseDelimitedTable } from './RokCodeHighlighter';
+import { detectOfficeDocumentKind } from './RokOfficeHtmlRenderer';
 import { RokCodeView } from './RokCodeView';
-import { RokIcon } from './RokIcon';
+import { RokCircleIconButton } from './RokSurfaceKit';
 
 const SANDBOX_PREVIEW_ORIGIN: string = 'https://preview.rokbot.local';
 const SANDBOX_PREVIEW_DOC_URL: string = 'https://preview.rokbot.local/sheet.html';
@@ -74,6 +74,7 @@ export struct RokAttachmentPreviewSheet {
   @Param loading: boolean = false;
   private get isDark(): boolean { return this.ui.effectiveDark; }
   @Param pdfLocalPath: string = '';
+  @Param copyableText: string = '';
 
   @Event onOpenSystemPreview: () => void = () => {};
   @Event onSaveToFiles: () => void = () => {};
@@ -129,13 +130,17 @@ export struct RokAttachmentPreviewSheet {
   }
 
 
+  private usesSandboxedWebRenderer(): boolean {
+    return this.preview.kind === 'html' || this.preview.kind === 'office';
+  }
+
   @Monitor('loading')
   onLoadingChanged(): void {
     if (this.loading) {
       this.webAttached = false;
       this.htmlWebReady = false;
       this.htmlLoadedSignature = '';
-    } else if (this.webAttached && this.preview.ok && this.preview.kind === 'html') {
+    } else if (this.webAttached && this.preview.ok && this.usesSandboxedWebRenderer()) {
       this.reloadHtmlWeb(true);
     } else if (!this.loading && this.preview.ok && this.preview.kind === 'pdf') {
       this.syncPdfDocument();
@@ -147,7 +152,7 @@ export struct RokAttachmentPreviewSheet {
     this.activeTabIndex = 0;
     this.htmlWebReady = false;
     this.htmlLoadedSignature = '';
-    if (this.webAttached && this.preview.ok && this.preview.kind === 'html') {
+    if (this.webAttached && this.preview.ok && this.usesSandboxedWebRenderer()) {
       this.reloadHtmlWeb(true);
     }
     this.syncPdfDocument();
@@ -191,12 +196,20 @@ export struct RokAttachmentPreviewSheet {
     } catch {}
   }
 
+  private effectiveCopyText(): string {
+    if (this.preview.kind === 'office') {
+      return this.copyableText;
+    }
+    return this.preview.text;
+  }
+
   private copyPreviewText(): void {
-    if (this.preview.text.length === 0) {
+    const textToCopy = this.effectiveCopyText();
+    if (textToCopy.length === 0) {
       return;
     }
     try {
-      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.preview.text);
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, textToCopy);
       void pasteboard.getSystemPasteboard().setData(data);
       this.getUIContext().getPromptAction().showToast({
         message: RBL($r('app.string.copied_to_clipboard_2'))
@@ -217,6 +230,16 @@ export struct RokAttachmentPreviewSheet {
   private kindBadgeLabel(): string {
     if (this.preview.kind === 'pdf') {
       return RBL($r('app.string.pdf'));
+    }
+    const officeKind = detectOfficeDocumentKind(this.preview.title, this.preview.mimeType);
+    if (this.preview.kind === 'office' || officeKind.length > 0) {
+      if (officeKind === 'excel') {
+        return RBL($r('app.string.excel_spreadsheet'));
+      }
+      if (officeKind === 'ppt') {
+        return RBL($r('app.string.ppt_presentation'));
+      }
+      return RBL($r('app.string.word_document'));
     }
     if (this.preview.kind === 'html') {
       return RBL($r('app.string.html'));
@@ -374,6 +397,74 @@ export struct RokAttachmentPreviewSheet {
     .layoutWeight(1)
   }
 
+  @Builder
+  private buildSandboxedWebSurface() {
+    Stack({ alignContent: Alignment.Center }) {
+      if (!this.htmlWebReady) {
+        Column({ space: 10 }) {
+          LoadingProgress()
+            .width(28)
+            .height(28)
+            .color(RokColor.textSecondary)
+          Text(RBL($r('app.string.rendering_preview')))
+            .fontSize(13)
+            .fontColor(RokColor.textSecondary)
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor(RokColor.previewBg)
+      }
+
+      Web({ src: SANDBOX_PREVIEW_DOC_URL, controller: this.htmlWebController })
+        .javaScriptAccess(true)
+        .domStorageAccess(false)
+        .databaseAccess(false)
+        .fileAccess(false)
+        .onlineImageAccess(false)
+        .zoomAccess(true)
+        .backgroundColor(Color.Transparent)
+        .opacity(this.htmlWebReady ? 1.0 : 0.01)
+        .cacheMode(CacheMode.None)
+        .onControllerAttached(() => {
+          this.webAttached = true;
+          this.htmlLoadedSignature = this.currentHtmlSignature();
+          this.armHtmlReadyFallback(650);
+        })
+        .onInterceptRequest((event): WebResourceResponse => {
+          const reqUrl = (event && event.request ? event.request.getRequestUrl() : '').toLowerCase();
+          if (reqUrl.startsWith(SANDBOX_PREVIEW_DOC_URL)) {
+            return createSheetHtmlResponse(buildSandboxedHtmlDocument(this.preview.text, this.isDark));
+          }
+          return createSheetEmptyResponse();
+        })
+        .onLoadIntercept((event): boolean => {
+          const reqUrl = (event && event.data ? event.data.getRequestUrl() : '').toLowerCase();
+          if (reqUrl === '' ||
+            reqUrl.startsWith('about:') ||
+            reqUrl.startsWith('data:') ||
+            reqUrl.startsWith('blob:') ||
+            reqUrl.startsWith(SANDBOX_PREVIEW_ORIGIN)) {
+            return false;
+          }
+          return true;
+        })
+        .onFirstContentfulPaint(() => {
+          this.markHtmlWebReady();
+        })
+        .onFirstMeaningfulPaint(() => {
+          this.markHtmlWebReady();
+        })
+        .onPageEnd(() => {
+          this.markHtmlWebReady();
+        })
+        .width('100%')
+        .height('100%')
+    }
+    .width('100%')
+    .height('100%')
+  }
+
   private nativeSubTabStyle(title: string): SubTabBarStyle {
     return SubTabBarStyle.of(title)
       .padding({ left: 12, right: 12, top: 8, bottom: 8 })
@@ -417,83 +508,56 @@ export struct RokAttachmentPreviewSheet {
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
 
-        if (this.preview.ok && this.preview.kind === 'html') {
-          Row() {
-            RokIcon({ name: 'refresh', iconSize: 16, color: RokColor.textPrimary })
-          }
-          .width(36)
-          .height(36)
-          .justifyContent(FlexAlign.Center)
-          .backgroundColor(RokColor.cardBg)
-          .borderRadius(18)
-          .border({ width: 0.6, color: RokColor.cardBorder })
-          .clickEffect(RokHarmonyEffects.tactileLight())
-          .onClick(() => {
-            this.htmlLoadedSignature = '';
-            this.reloadHtmlWeb(true);
+        if (this.preview.ok && this.usesSandboxedWebRenderer()) {
+          RokCircleIconButton({
+            iconName: 'refresh',
+            buttonSize: 36,
+            iconSize: 16,
+            onTap: () => {
+              this.htmlLoadedSignature = '';
+              this.reloadHtmlWeb(true);
+            }
           })
         }
 
-        if (this.preview.ok && this.preview.text.length > 0) {
-          Row() {
-            SymbolGlyph($r('sys.symbol.plus_square_on_square'))
-              .fontSize(17)
-              .fontColor([RokColor.textPrimary])
-          }
-          .width(36)
-          .height(36)
-          .justifyContent(FlexAlign.Center)
-          .backgroundColor(RokColor.cardBg)
-          .borderRadius(18)
-          .border({ width: 0.6, color: RokColor.cardBorder })
-          .clickEffect(RokHarmonyEffects.tactileLight())
-          .onClick(() => {
-            this.copyPreviewText();
+        if (this.preview.ok && this.effectiveCopyText().length > 0) {
+          RokCircleIconButton({
+            iconName: 'copy',
+            buttonSize: 36,
+            iconSize: 16,
+            onTap: () => {
+              this.copyPreviewText();
+            }
           })
         }
 
-        Row() {
-          SymbolGlyph($r('sys.symbol.share'))
-            .fontSize(17)
-            .fontColor([RokColor.textPrimary])
-        }
-        .width(36)
-        .height(36)
-        .justifyContent(FlexAlign.Center)
-        .backgroundColor(RokColor.cardBg)
-        .borderRadius(18)
-        .border({ width: 0.6, color: RokColor.cardBorder })
-        .clickEffect(RokHarmonyEffects.tactileLight())
-        .onClick(() => {
-          this.onOpenSystemPreview();
+        RokCircleIconButton({
+          iconName: 'share',
+          buttonSize: 36,
+          iconSize: 16,
+          onTap: () => {
+            this.onOpenSystemPreview();
+          }
         })
 
-        Button(RBL($r('app.string.save_2')))
+        Button(RBL($r('app.string.save_2')), { type: ButtonType.Capsule, stateEffect: true })
           .height(36)
           .fontSize(13)
           .fontWeight(FontWeight.Bold)
           .fontColor(RokColor.accentText)
           .backgroundColor(RokColor.accent)
-          .borderRadius(18)
           .clickEffect(RokHarmonyEffects.tactileLight())
           .onClick(() => {
             this.onSaveToFiles();
           })
 
-        Row() {
-          SymbolGlyph($r('sys.symbol.xmark'))
-            .fontSize(17)
-            .fontColor([RokColor.textPrimary])
-        }
-        .width(36)
-        .height(36)
-        .justifyContent(FlexAlign.Center)
-        .backgroundColor(RokColor.cardBg)
-        .borderRadius(18)
-        .border({ width: 0.6, color: RokColor.cardBorder })
-        .clickEffect(RokHarmonyEffects.tactileLight())
-        .onClick(() => {
-          this.onClose();
+        RokCircleIconButton({
+          iconName: 'close',
+          buttonSize: 36,
+          iconSize: 16,
+          onTap: () => {
+            this.onClose();
+          }
         })
       }
       .width('100%')
@@ -560,73 +624,16 @@ export struct RokAttachmentPreviewSheet {
         .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
+      } else if (this.preview.kind === 'office') {
+        Column() {
+          this.buildSandboxedWebSurface()
+        }
+        .width('100%')
+        .layoutWeight(1)
       } else if (this.preview.kind === 'html') {
         Tabs({ barPosition: BarPosition.Start, index: this.activeTabIndex }) {
           TabContent() {
-            Stack({ alignContent: Alignment.Center }) {
-              if (!this.htmlWebReady) {
-                Column({ space: 10 }) {
-                  LoadingProgress()
-                    .width(28)
-                    .height(28)
-                    .color(RokColor.textSecondary)
-                  Text(RBL($r('app.string.rendering_preview')))
-                    .fontSize(13)
-                    .fontColor(RokColor.textSecondary)
-                }
-                .width('100%')
-                .height('100%')
-                .justifyContent(FlexAlign.Center)
-                .backgroundColor(RokColor.previewBg)
-              }
-
-              Web({ src: SANDBOX_PREVIEW_DOC_URL, controller: this.htmlWebController })
-                .javaScriptAccess(true)
-                .domStorageAccess(false)
-                .databaseAccess(false)
-                .fileAccess(false)
-                .onlineImageAccess(false)
-                .zoomAccess(true)
-                .backgroundColor(Color.Transparent)
-                .opacity(this.htmlWebReady ? 1.0 : 0.01)
-                .cacheMode(CacheMode.None)
-                .onControllerAttached(() => {
-                  this.webAttached = true;
-                  this.htmlLoadedSignature = this.currentHtmlSignature();
-                  this.armHtmlReadyFallback(650);
-                })
-                .onInterceptRequest((event): WebResourceResponse => {
-                  const reqUrl = (event && event.request ? event.request.getRequestUrl() : '').toLowerCase();
-                  if (reqUrl.startsWith(SANDBOX_PREVIEW_DOC_URL)) {
-                    return createSheetHtmlResponse(buildSandboxedHtmlDocument(this.preview.text, this.isDark));
-                  }
-                  return createSheetEmptyResponse();
-                })
-                .onLoadIntercept((event): boolean => {
-                  const reqUrl = (event && event.data ? event.data.getRequestUrl() : '').toLowerCase();
-                  if (reqUrl === '' ||
-                    reqUrl.startsWith('about:') ||
-                    reqUrl.startsWith('data:') ||
-                    reqUrl.startsWith('blob:') ||
-                    reqUrl.startsWith(SANDBOX_PREVIEW_ORIGIN)) {
-                    return false;
-                  }
-                  return true;
-                })
-                .onFirstContentfulPaint(() => {
-                  this.markHtmlWebReady();
-                })
-                .onFirstMeaningfulPaint(() => {
-                  this.markHtmlWebReady();
-                })
-                .onPageEnd(() => {
-                  this.markHtmlWebReady();
-                })
-                .width('100%')
-                .height('100%')
-            }
-            .width('100%')
-            .height('100%')
+            this.buildSandboxedWebSurface()
           }
           .tabBar(this.nativeSubTabStyle(RBL($r('app.string.preview_3'))))
 

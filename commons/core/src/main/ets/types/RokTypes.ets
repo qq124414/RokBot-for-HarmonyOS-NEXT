@@ -5,9 +5,13 @@
 
 export type TransportState = 'disconnected' | 'connecting' | 'online' | 'reconnecting' | 'offline' | 'unauthorized';
 export type BreakpointTier = 'sm' | 'md' | 'lg';
-export type SecondaryStageKind = 'none' | 'canvas' | 'library' | 'computer' | 'skills' | 'automations';
+export type SecondaryStageKind = 'none' | 'canvas' | 'library' | 'computer' | 'skills' | 'automations' | 'context' | 'pluginWorkbench';
 
 export interface ConnectionRecord {
+  publicServerUrl?: string;
+  tailcatLink?: string;
+  preferTailcat?: boolean;
+  activeRouteKind?: string;
   serverUrl: string;
   displayServer: string;
   token: string;
@@ -41,6 +45,9 @@ export interface PairResult {
 }
 
 export interface HostLocalStatus {
+  permissions?: UserGranularPermissions;
+  modelPolicy?: UserModelPolicy;
+  reload?: ModelReloadStatus;
   ok: boolean;
   connected: boolean;
   needsModel: boolean;
@@ -50,15 +57,64 @@ export interface HostLocalStatus {
   userId?: string;
   isAdmin?: boolean;
   canConfigureModel?: boolean;
+  modelConfigScope?: string; // 'host' | 'member' | 'readonly'
   hostConfigReadOnly?: boolean;
 }
 
 export interface TailcatTunnelStatus {
+  routeKind?: string;
+  fallbackActive?: boolean;
+  publicOrigin?: string;
   state: string;
   healthy: boolean;
   listen: string;
   peer: string;
   error: string;
+}
+
+export interface SavedAccountItem {
+  accountId: string;
+  hostName: string;
+  userName: string;
+  userId: string;
+  role: string;
+  displayServer: string;
+  serverUrl: string;
+  tailcat: boolean;
+  deviceId: string;
+  lastActiveAtMs: number;
+  isActive: boolean;
+}
+
+export interface SidebarSectionItem {
+  id: string;
+  name: string;
+  collapsed: boolean;
+  agentIds: Array<string>;
+}
+
+export interface UserGranularPermissions {
+  virtualComputer: boolean;
+  createBots: boolean;
+  maxBots: number;
+  automations: boolean;
+  voice: boolean;
+  sharing: boolean;
+  allowModelSwitch: boolean;
+}
+
+export interface UserModelPolicy {
+  profileId: string;
+  effort: string;
+  allowedProfileIds: Array<string>;
+}
+
+export interface ModelReloadStatus {
+  status: string;
+  runningTurns: number;
+  forceable: boolean;
+  forceRequestedAt: string;
+  revision: string;
 }
 
 // -------------------- Agents, Groups & Transcripts --------------------
@@ -159,6 +215,19 @@ export interface VaultSecretItem {
   updatedAtMs: number;
 }
 
+export interface AutoApproveAuditItem {
+  id: string;
+  atMs: number;
+  agentId: string;
+  surface: string;
+  tool: string;
+  target: string;
+  decision: string;
+  mode: string;
+  ruleId: string;
+  applied: boolean;
+}
+
 export interface AutoApproveRuleItem {
   id: string;
   rule: string;
@@ -178,7 +247,51 @@ export interface TranscriptAutomationRef {
   scheduleText: string;
 }
 
+export interface VoiceOptionCandidate {
+  id: string;
+  name: string;
+  languages: Array<string>;
+}
+
+export interface VoiceCallOptions {
+  enabled: boolean;
+  automatic: boolean;
+  speedMin: number;
+  speedMax: number;
+  speedDefault: number;
+  voices: Array<VoiceOptionCandidate>;
+}
+
+export interface BotVoicePreference {
+  voiceId: string;
+  speed: number;
+}
+
+export interface VoiceCallTurnItem {
+  id: string;
+  speaker: string;
+  text: string;
+  atMs: number;
+}
+
+export interface VoiceCallRecord {
+  callId: string;
+  agentId: string;
+  model: string;
+  startedAtMs: number;
+  endedAtMs: number;
+  durationMs: number;
+  ending: string;
+  turns: Array<VoiceCallTurnItem>;
+}
+
+export interface TranscriptReactionItem {
+  emoji: string;
+  by: string;
+}
+
 export interface TranscriptEntry {
+  reactions?: Array<TranscriptReactionItem>;
   id: string;
   seq: number;
   agentId: string;
@@ -206,6 +319,10 @@ export interface TranscriptEntry {
   cardKind?: string;
   cardTitle?: string;
   cardMeta?: string;
+  voiceCallId?: string;
+  voiceCallDurationMs?: number;
+  voiceCallEnding?: string;
+  voiceCallTurns?: Array<VoiceCallTurnItem>;
   isInternalActivity?: boolean;
   secretLabel?: string;
   secretName?: string;
@@ -281,9 +398,168 @@ export interface SseFrame {
   agentId: string;
 }
 
+export interface AgentTaskStepItem {
+  key: string;
+  title: string;
+  status: string;
+  notes: string;
+  updatedAtMs: number;
+}
+
+export interface AgentTaskWorkerItem {
+  kind: string;
+  workId: string;
+  title: string;
+  status: string;
+  elapsedMs: number;
+  toolCallCount: number;
+  lastActivity: string;
+  stalled: boolean;
+}
+
+export interface AgentTaskActivityItem {
+  kind: string;
+  label: string;
+  atMs: number;
+}
+
+export interface AgentTaskActiveProgress {
+  summary: string;
+  phase: string;
+  done: number;
+  total: number;
+  open: number;
+  blocked: number;
+  runningWorkers: number;
+}
+
+export interface AgentTaskProgressSnapshot {
+  agentId: string;
+  name: string;
+  isRunning: boolean;
+  activeProgress: AgentTaskActiveProgress | null;
+  tasks: Array<AgentTaskStepItem>;
+  planTasks?: Array<AgentTaskStepItem>;
+  workers: Array<AgentTaskWorkerItem>;
+  activity: Array<AgentTaskActivityItem>;
+  // Host 1.2.0+ (run-ledger): the current or latest run; undefined on older Hosts, null when there is none yet.
+  run?: AgentRun | null;
+  recentRuns?: Array<AgentRun>;
+  // Host 1.2.1+: the tracked tasks of the batch in hand in file order, finished ones included.
+  runTasks?: Array<AgentTaskStepItem>;
+}
+export interface AgentRunStep {
+  title: string;
+  status: string; // 'pending' | 'in_progress' | 'completed'
+}
+export interface AgentRun {
+  runId: string;
+  source: string; // 'user' | 'routine' | 'other'
+  routineId: string;
+  routineName: string;
+  title: string;
+  startedAtMs: number;
+  endedAtMs: number;
+  state: string; // 'running' | 'background' | 'needs_input' | 'ended'
+  outcome: string; // '' | 'completed' | 'incomplete' | 'interrupted' | 'failed'
+  steps: Array<AgentRunStep>;
+}
+
+export interface TaskOverviewBotItem {
+  agentId: string;
+  name: string;
+  isRunning: boolean;
+  isGroup: boolean;
+  openTaskCount: number;
+  blockedTaskCount: number;
+  runningWorkerCount: number;
+  activeProgress: AgentTaskActiveProgress | null;
+}
+
+export interface TaskCapsuleSummary {
+  visible: boolean;
+  ratioText: string;
+  headline: string;
+  phase: string;
+  openCount: number;
+  doneCount: number;
+  totalCount: number;
+  blockedCount: number;
+  runningWorkerCount: number;
+  // Set only when the capsule comes from a run: 'user' | 'routine' | 'other'.
+  source?: string;
+}
+
+export interface ProactivePersonaProfile {
+  archetype: string;
+  labelZh: string;
+  labelEn: string;
+  toneZh: string;
+  toneEn: string;
+}
+
+export interface ProactiveBotRuleDraft {
+  mode: string;
+  styleOverride: string;
+  customHint: string;
+  quietMode: string;
+  quietStart: string;
+  quietEnd: string;
+}
+
+export interface ProactiveBotConfigItem extends ProactiveBotRuleDraft {
+  agentId: string;
+  name: string;
+  persona: ProactivePersonaProfile;
+  dailySentCount: number;
+  maxDaily: number;
+  unansweredCount: number;
+  inQuietHours: boolean;
+  backedOff: boolean;
+}
+
+export interface ProactiveDefaultsConfig {
+  enabled: boolean;
+  mode: string;
+  personaAdapt: boolean;
+  quietEnabled: boolean;
+  quietStart: string;
+  quietEnd: string;
+  maxDailyPerBot: number;
+  minIntervalMinutes: number;
+  checkInIntervalMinutes: number;
+  milestoneReportMinutes: number;
+  backoffAfterUnanswered: number;
+}
+
+export interface ProactiveSettingsBundle {
+  defaults: ProactiveDefaultsConfig;
+  bots: Array<ProactiveBotConfigItem>;
+  rawSettingsJson: string;
+}
+
+export interface ProactiveHistoryItem {
+  agentId: string;
+  botName: string;
+  trigger: string;
+  archetype: string;
+  decision: string;
+  preview: string;
+  manualTest: boolean;
+  atMs: number;
+}
+
+export interface ProactiveTriggerResult {
+  ok: boolean;
+  decision: string;
+  preview: string;
+  error: string;
+}
+
 export interface RealtimeStreamDelta {
-  kind: string; // 'transcript_snapshot' | 'transcript_appended' | 'transcript_updated' | 'transcript_removed' | 'transcript_cleared' | 'approval_status_updated' | 'agents_snapshot' | 'agent_upserted' | 'agent_activity' | 'forever_box_updated' | 'other'
+  kind: string; // 'transcript_snapshot' | 'transcript_appended' | 'transcript_updated' | 'transcript_removed' | 'transcript_cleared' | 'approval_status_updated' | 'agents_snapshot' | 'agent_upserted' | 'agent_activity' | 'forever_box_updated' | 'task_progress_updated' | 'other'
   boxStatus?: ForeverBoxStatus;
+  taskSnapshot?: AgentTaskProgressSnapshot;
   agentId: string;
   entry: TranscriptEntry | null;
   entries: Array<TranscriptEntry>;
@@ -351,6 +627,7 @@ export interface ScenarioRoutesConfig {
   autoReview: string;
   subagent: string;
   automation: string;
+  proactive: string;
 }
 
 export interface ModelCatalogItem {
@@ -360,6 +637,9 @@ export interface ModelCatalogItem {
 }
 
 export interface ModelConfigState {
+  reload?: ModelReloadStatus;
+  scope?: string; // 'host' | 'member'
+  hostDefaultPrimaryProfileId?: string;
   providers: Array<ModelProviderItem>;
   profiles: Array<ModelProfileItem>;
   defaultPrimaryProfileId: string;
@@ -370,6 +650,7 @@ export interface ModelConfigState {
 }
 
 export interface ModelSaveResult {
+  reload?: ModelReloadStatus;
   ok: boolean;
   requiresAdminPassword: boolean;
   forbiddenForMember?: boolean;
@@ -454,7 +735,41 @@ export interface ConnectedComputerItem {
   capabilitiesText: string;
 }
 
+export interface ExecutionBoxCatalogItem {
+  id: string;
+  name: string;
+  kind: string;
+  status: string;
+  isDefault: boolean;
+  isCooling: boolean;
+  retryAfterSeconds: number;
+  retryAt: string;
+  lastError: string;
+}
+
+export interface ExecutionBoxesState {
+  available: boolean;
+  defaultBoxId: string;
+  boundExecutionBoxId: string;
+  boxes: Array<ExecutionBoxCatalogItem>;
+}
+
+export interface ConnectionSpeedtestResult {
+  phase: string;
+  progressPercent: number;
+  pingMs: number;
+  jitterMs: number;
+  downloadMbps: number;
+  uploadMbps: number;
+  routeLabel: string;
+  testedAtMs: number;
+  error: string;
+}
+
 export interface ForeverBoxStatus {
+  isCooling?: boolean;
+  retryAfterSeconds?: number;
+  retryAt?: string;
   available: boolean;
   running: boolean;
   slot: string; // 'desktop' | 'fork' | custom box path
@@ -576,6 +891,8 @@ export interface BotUsageQuickSummary {
 // -------------------- Usage Dashboard (RBUsage parity) --------------------
 
 export interface UsageDailyPoint {
+  outputTokensPerSec?: number;
+  avgTtftMs?: number;
   dateLabel: string;
   inputTokens: number;
   outputTokens: number;
@@ -585,6 +902,8 @@ export interface UsageDailyPoint {
 }
 
 export interface UsageBreakdownRow {
+  outputTokensPerSec?: number;
+  avgTtftMs?: number;
   key: string;
   label: string;
   requests: number;
@@ -593,6 +912,12 @@ export interface UsageBreakdownRow {
 }
 
 export interface UsageDashboardData {
+  avgTtftMs?: number;
+  p50TtftMs?: number;
+  outputTokensPerSec?: number;
+  scope?: string; // 'self' | 'all'
+  canViewAllUsers?: boolean;
+  multiUser?: boolean;
   period: string; // '7d' | '30d' | 'all'
   totalRequests: number;
   totalInputTokens: number;
@@ -601,6 +926,7 @@ export interface UsageDashboardData {
   dailySeries: Array<UsageDailyPoint>;
   byModel: Array<UsageBreakdownRow>;
   byAgent: Array<UsageBreakdownRow>;
+  byUser?: Array<UsageBreakdownRow>;
 }
 
 // -------------------- Profile, Push, Notification, Migrate, Updater, Diagnostics --------------------
@@ -669,6 +995,7 @@ export interface DiagnosticEventItem {
 }
 
 export interface AppSettingsData {
+  showTaskProgressCapsule?: boolean;
   language: string; // 'system' | 'zh' | 'en'
   themeMode: string; // 'system' | 'light' | 'dark'
   avatarStyle: string;
@@ -696,3 +1023,5 @@ export interface WidgetSnapshotData {
   recentAgents: Array<WidgetSnapshotAgent>;
   updatedAtMs: number;
 }
+
+export * from './RokUpstreamTypes';

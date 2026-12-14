@@ -8,18 +8,18 @@ import {
   parseScheduleToEditorPreset
 } from '../main/ets/features/automations/AutomationScheduleHelper';
 import {
+  AgentAutomationItem,
   detectCodeLanguage,
   extractInlineHtmlBlock,
   parseDelimitedTable,
   tokenizeCodeLines
-} from '../main/ets/components/common/RokCodeHighlighter';
+} from '@rokbot/core';
 import {
   normalizeMarkdownPreviewLine,
   parseInlineMarkdown,
   parseMarkdownBlocks
 } from '../main/ets/components/markdown/RokMarkdownParser';
 import { normalizeAvatarMoodState } from '../main/ets/components/common/RokAvatar';
-import { AgentAutomationItem } from '@rokbot/core';
 
 export default function rokArchitectureAndScheduleTest(): void {
   describe('RokArchitectureAndScheduleSuite', () => {

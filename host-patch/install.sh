@@ -103,7 +103,7 @@ run_node_patch_on_dir() {
 
   command -v docker >/dev/null 2>&1 || fail "Neither Node.js >=20 nor Docker was found on this machine."
   local helper_img=""
-  for candidate in "rokbot-host:local" "rokbot-box-input:7891cb0" "node:22-bookworm-slim"; do
+  for candidate in "rokbot-host:local" "rokbot-box-input:f998b54" "rokbot-box-input:7891cb0" "node:22-bookworm-slim"; do
     if docker image inspect "$candidate" >/dev/null 2>&1; then
       helper_img="$candidate"
       break
@@ -267,12 +267,19 @@ if [[ "$ACTION" == "status" ]]; then
     -i "$CONTAINER" \
     /exec-daemon/node -e '
       import("node:fs").then(fs => {
-        const hasVault = fs.existsSync("/opt/rokbot/server/vault.mjs");
-        const hasWs = fs.existsSync("/opt/rokbot/runtime/workspace-attachments.mjs");
-        const vaultSrc = hasVault ? fs.readFileSync("/opt/rokbot/server/vault.mjs", "utf8") : "";
-        const hasBoxesAndAudit = vaultSrc.includes("/local/boxes") && vaultSrc.includes("/local/auto-approve-audit");
-        console.log(JSON.stringify({ inContainerVault: hasVault, inContainerWorkspaceAttachments: hasWs, v11Routes: hasBoxesAndAudit }));
-        process.exit(hasVault && hasWs && hasBoxesAndAudit ? 0 : 1);
+        const overlays = [
+          "server/vault.mjs",
+          "server/harmony-routes.mjs",
+          "server/harmony-push.mjs",
+          "server/harmony-updates.mjs",
+          "server/public/harmony-admin.js",
+          "runtime/workspace-attachments.mjs",
+          "runtime/run-ledger.mjs",
+        ];
+        const present = Object.fromEntries(overlays.map(rel => [rel, fs.existsSync("/opt/rokbot/" + rel)]));
+        const allPresent = Object.values(present).every(Boolean);
+        console.log(JSON.stringify({ allPresent, overlays: present }));
+        process.exit(allPresent ? 0 : 1);
       });
     '
   exit $?
@@ -332,7 +339,7 @@ COPY overlay /tmp/harmony-host-patch/overlay
 RUN /exec-daemon/node /tmp/harmony-host-patch/patch-host.mjs --apply /opt/rokbot \\
  && rm -rf /tmp/harmony-host-patch /opt/rokbot/.harmony-patch-backup
 LABEL dev.rokbot.harmony-patched="1" \\
-      dev.rokbot.harmony-patch-version="1.1.0" \\
+      dev.rokbot.harmony-patch-version="2.0.1" \\
       dev.rokbot.harmony-base-image="${BASE_IMAGE_ID}"
 EOF
 
