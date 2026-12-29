@@ -767,14 +767,22 @@ export class RokHostApi {
   }
   async uploadAttachmentFile(path: string, name: string, mime: string): Promise<UploadedAttachmentRef> {
     const result: UploadedAttachmentRef = { ok: false, path: '', name: leafName(name), mimeType: mime, sizeBytes: 0, error: '' };
+    const check = this.attachmentGuard();
+    let dest: string = '';
     try {
-      const bytes = fileIo.statSync(path).size;
+      const bytes: number = (await fileIo.stat(path)).size;
+      check();
       if (bytes <= 0 || bytes > (/\.(mp4|mov|webm|mkv|avi|m4v|mpeg|mpg|ogv)$/i.test(name) ? 200 : 25) * 1024 * 1024) throw new Error('Attachment exceeds Host limits');
-      const dest = tempName(this.cacheDir, result.name); fileIo.copyFileSync(path, dest);
+      dest = tempName(this.cacheDir, result.name);
+      await fileIo.copyFile(path, dest);
+      check();
       const handle = 'rok-staged:' + util.generateRandomUUID(true);
       const file: StagedFile = { local: dest, name: result.name, bytes: bytes, uploaded: new Map<string, string>() };
       this.staged.set(handle, file); result.ok = true; result.path = handle; result.sizeBytes = bytes;
-    } catch (error) { result.error = messageOf(error as Error); }
+    } catch (error) {
+      if (dest) { try { await fileIo.unlink(dest); } catch {} }
+      result.error = messageOf(error as Error);
+    }
     return result;
   }
   private async resolvePaths(agentId: string, paths: Array<string>): Promise<Array<string>> {

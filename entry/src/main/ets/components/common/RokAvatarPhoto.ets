@@ -16,7 +16,7 @@ export async function pickAvatarDataUrl(): Promise<string> {
     if (picked.photoUris.length === 0) {
       return '';
     }
-    const file = fileIo.openSync(picked.photoUris[0], fileIo.OpenMode.READ_ONLY);
+    const file: fileIo.File = await fileIo.open(picked.photoUris[0], fileIo.OpenMode.READ_ONLY);
     let source: image.ImageSource | null = null;
     let pixels: image.PixelMap | null = null;
     let packer: image.ImagePacker | null = null;
@@ -26,13 +26,13 @@ export async function pickAvatarDataUrl(): Promise<string> {
       packer = image.createImagePacker();
       const packed = await packer.packToData(pixels, { format: 'image/webp', quality: 86 });
       return packed.byteLength > 0
-        ? 'data:image/webp;base64,' + new util.Base64Helper().encodeToStringSync(new Uint8Array(packed))
+        ? 'data:image/webp;base64,' + await new util.Base64Helper().encodeToString(new Uint8Array(packed))
         : '';
     } finally {
       try { await pixels?.release(); } catch {}
       try { await packer?.release(); } catch {}
       try { await source?.release(); } catch {}
-      fileIo.closeSync(file);
+      await fileIo.close(file);
     }
   } catch {
     return '';
