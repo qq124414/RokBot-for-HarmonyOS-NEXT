@@ -66,6 +66,20 @@ function resolveSharedMimeType(item: SharedFileMeta, fileName: string): string {
   return 'application/octet-stream';
 }
 
+async function copySharedFile(uri: string, tmp: string): Promise<void> {
+  const src: fileIo.File = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
+  try {
+    const dst: fileIo.File = await fileIo.open(tmp, fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
+    try {
+      await fileIo.copyFile(src.fd, dst.fd);
+    } finally {
+      await fileIo.close(dst);
+    }
+  } finally {
+    await fileIo.close(src);
+  }
+}
+
 @Entry
 @ComponentV2
 struct ShareTargetPage {
@@ -192,22 +206,15 @@ struct ShareTargetPage {
         const name = resolveSharedFileName(item, i);
         const mime = resolveSharedMimeType(item, name);
         const tmp = ctx.cacheDir + '/share_' + String(Date.now()) + '_' + String(i);
-        const src = fileIo.openSync(item.uri, fileIo.OpenMode.READ_ONLY);
-        const dst = fileIo.openSync(tmp, fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
         try {
-          await fileIo.copyFile(src.fd, dst.fd);
-        } finally {
-          fileIo.closeSync(src);
-          fileIo.closeSync(dst);
-        }
-        try {
+          await copySharedFile(item.uri, tmp);
           const up = await core.uploadAttachmentFile(tmp, name, mime);
           if (up.ok && up.path.length > 0) {
             paths.push(up.path);
             names.push(up.name);
           }
         } finally {
-          try { fileIo.unlinkSync(tmp); } catch {}
+          try { await fileIo.unlink(tmp); } catch {}
         }
       }
 
